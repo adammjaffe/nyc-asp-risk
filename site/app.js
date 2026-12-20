@@ -67,22 +67,29 @@ function nyNow() {
 }
 function nextCleaning(rec) {
   const now = nyNow();
-  const susp = new Set(META.upcoming_suspensions || []);
+  const susp = META.upcoming_suspensions || {};
   const [start, end] = rec.t;
-  for (let i = 0; i < 15; i++) {
+  const skipped = [];
+  for (let i = 0; i < 21; i++) {
     const dt = new Date(Date.UTC(now.y, now.m - 1, now.d + i));
     const dow = (dt.getUTCDay() + 6) % 7;
     if (!rec.days.includes(dow)) continue;
     const iso = dt.toISOString().slice(0, 10);
-    if (susp.has(iso)) continue;
     const endAdj = end <= start ? end + 1440 : end;
     if (i === 0 && now.min >= endAdj) continue;
-    const inProgress = i === 0 && now.min >= start && now.min < endAdj;
     const label = i === 0 ? "today" : i === 1 ? "tomorrow" :
       dt.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
-    return { label, inProgress, start, end };
+    if (susp[iso]) { skipped.push(`${label} (${susp[iso]})`); continue; }
+    const inProgress = i === 0 && now.min >= start && now.min < endAdj;
+    return { label, inProgress, start, end, skipped };
   }
   return null;
+}
+
+function todaySuspension() {
+  const n = nyNow();
+  const iso = `${n.y}-${String(n.m).padStart(2, "0")}-${String(n.d).padStart(2, "0")}`;
+  return (META.upcoming_suspensions || {})[iso] || null;
 }
 
 // ------------------------------------------------------------------ data
@@ -149,8 +156,13 @@ function renderResult(rec) {
   const since = fmtDate(META.start);
 
   let nextTxt = "";
-  if (nx) nextTxt = nx.inProgress ? `<strong>Cleaning window is on now</strong> (until ${fmtTime(nx.end)}).`
-    : `Next: <strong>${nx.label}, ${fmtTime(nx.start)}</strong>.`;
+  if (nx) {
+    nextTxt = nx.inProgress ? `<strong>Cleaning window is on now</strong> (until ${fmtTime(nx.end)}).`
+      : `Next: <strong>${nx.label}, ${fmtTime(nx.start)}</strong>.`;
+    if (nx.skipped.length) nextTxt += ` Suspended ${esc(nx.skipped.join(", "))}.`;
+  }
+  const sToday = todaySuspension();
+  if (sToday) nextTxt = `<strong>Alternate side parking is suspended today (${esc(sToday)}).</strong> ` + nextTxt;
 
   const facts = [];
   facts.push(`Tickets were written here on <strong>${rec.k}</strong> of ${rec.n} scheduled cleaning days since ${since} (${rec.tix} tickets in all).`);
@@ -177,7 +189,7 @@ function renderResult(rec) {
   el.innerHTML = `<div class="card">
     <h2>${esc(titleCase(rec.st))}, ${rec.side} side</h2>
     <div class="where">${range ? `House numbers ${esc(range)} · ` : ""}${BORO[rec.b]}</div>
-    <div class="sched"><div class="stitle">No parking ${fmtDays(rec.days)}, ${window}</div>${nextTxt ? `<div>${nextTxt}</div>` : ""}<div class="small"><a href="https://www.nyc.gov/html/dot/html/motorist/alternate-side-parking.shtml" target="_blank" rel="noopener">Check if alternate side parking is suspended</a></div></div>
+    <div class="sched"><div class="stitle">No parking ${fmtDays(rec.days)}, ${window}</div>${nextTxt ? `<div>${nextTxt}</div>` : ""}<div class="small"><a href="https://www.nyc.gov/html/dot/html/motorist/alternate-side-parking.shtml" target="_blank" rel="noopener">Snow or emergency suspensions: check DOT</a></div></div>
     <div>Chance of a ticket if you stay parked through the window:</div>
     <div class="big"><span class="pct" style="color:${riskColor(rec.risk)}">${pct(rec.risk)}</span><span class="words">${oddsWords(rec.risk)}</span></div>
     <div class="range">Likely range ${pct(rec.lo)} to ${pct(rec.hi)}</div>
@@ -217,18 +229,10 @@ function titleCase(s) {
 // ------------------------------------------------------------------ map
 
 const map = L.map("map", { zoomControl: true }).setView([40.7128, -73.95], 12);
-// Basemap: CARTO light tiles, falling back to OpenStreetMap's own tiles if CARTO fails to load.
-const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+// Basemap: OpenStreetMap's standard tiles (free, no key; light use per the OSM tile usage policy).
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 19,
-});
-const carto = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-  maxZoom: 20, subdomains: "abcd",
 }).addTo(map);
-let tileErrors = 0;
-carto.on("tileerror", () => {
-  if (++tileErrors === 3) { map.removeLayer(carto); osm.addTo(map).bringToBack(); }
-});
 const layer = L.layerGroup().addTo(map);
 let marker = null;
 

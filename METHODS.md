@@ -11,6 +11,7 @@ How the site turns public NYC data into a street cleaning schedule and a ticket 
 | Parking Violations Issued, FY2025–FY2027 | `m5vz-tzqv`, `9mwx-gamw`, `pvqr-7yc4` | Violation code 21 (street cleaning) tickets |
 | SweepNYC Street Cleaning | `c23c-uwsm` | Mechanical broom visits per street segment (shown for context only) |
 | NYC GeoSearch | (API) | Turning a typed address into a point, in the browser |
+| DOT ASP suspension calendar (PDF, this year and next) | nyc.gov | Upcoming holiday suspensions; also added to the inferred suspension days |
 
 Adjudication outcomes (`nc67-uf89`) are **not** used: a ticket that was later dismissed still shows an agent was on the block that day, which is what the model needs.
 
@@ -44,5 +45,5 @@ Before calibration, the top decile predicted 45% and saw 35%; calibration (step 
 
 - The 85% catch rate is an assumption; ticket data alone can't separate it from how many cars are parked illegally.
 - Block sides with signs that aren't in DOT's dataset, or whose tickets lack house numbers, are missing or under-counted.
-- Future suspension days aren't loaded yet; the site links to the official status page.
+- Snow and emergency suspensions are announced on the day and aren't in DOT's calendar; the site links to DOT's status page.
 - Estimates describe the past ~2.4 years. Routes and enforcement change.

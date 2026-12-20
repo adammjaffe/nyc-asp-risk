@@ -10,6 +10,7 @@ See [METHODS.md](METHODS.md) for how the numbers are made.
 pipeline/fetch.py     download raw data from NYC Open Data (Socrata API)
 pipeline/build.py     block sides, sign schedules, ticket matching, model, site JSON
 pipeline/validate.py  out-of-time check of the model
+pipeline/holidays.py  DOT's ASP holiday calendar -> pipeline/asp_suspensions.json (needs pdftotext)
 site/                 the website (vanilla JS + Leaflet); site/data/ is generated
 .github/workflows/    monthly rebuild and deploy to GitHub Pages
 ```

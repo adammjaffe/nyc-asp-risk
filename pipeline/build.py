@@ -419,7 +419,7 @@ def apply_calibration(b, pts):
 
 # ---------------------------------------------------------------- 6. outputs
 
-def write_site(b, sched, sweeps, outdir, start, end, susp, stats_):
+def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None):
     os.makedirs(os.path.join(outdir, "tiles"), exist_ok=True)
     for f in glob.glob(os.path.join(outdir, "tiles", "*.json")):
         os.remove(f)
@@ -462,9 +462,10 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_):
     meta = dict(built=pd.Timestamp.today().strftime("%Y-%m-%d"), start=str(start.date()), end=str(end.date()),
                 suspended=[d.strftime("%Y-%m-%d") for d in sorted(susp)], tile=TILE, tiles=sorted(tiles),
                 catch=CATCH_RATE, catch_range=CATCH_RANGE, thin=THIN_WEIGHT, stats=stats_,
+                upcoming_suspensions=upcoming or {},
                 precinct_risk={str(k): round(float(v), 3) for k, v in b.groupby("precinct").risk.median().items()})
-    with open(os.path.join(outdir, "meta.json"), "w") as f:
-        json.dump(meta, f, indent=1)
+    with open(os.path.join(outdir, "meta.json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=1, ensure_ascii=False)
     print(f"  wrote {len(tiles):,} tiles to {outdir}")
 
 
@@ -513,6 +514,9 @@ def main():
     args, _ = ap.parse_known_args()
 
     bfs, sched, matched, t, start, end, susp = prepare(args.data)
+    official = load_official_calendar()
+    susp = susp | {pd.Timestamp(d) for d in official if start <= pd.Timestamp(d) <= end}
+    print(f"  {len(susp)} suspension days after adding DOT's official calendar")
     print("5. model")
     calib = calibration(bfs, sched, matched, start, end, susp)
     b, mt = model(bfs, sched, matched, start, end, susp)
@@ -524,7 +528,14 @@ def main():
     os.makedirs(os.path.dirname(args.csv) or ".", exist_ok=True)
     b.drop(columns=["geom"]).to_csv(args.csv, index=False)
     print("6. website data")
-    write_site(b, sched, load_sweeps(os.path.join(args.data, "sweeps.csv")), args.out, start, end, susp, stats_)
+    write_site(b, sched, load_sweeps(os.path.join(args.data, "sweeps.csv")), args.out, start, end, susp, stats_,
+               upcoming={d: n for d, n in official.items() if d >= (pd.Timestamp.today() - pd.Timedelta(days=2)).strftime("%Y-%m-%d")})
+
+
+def load_official_calendar():
+    """DOT's published ASP suspension days {YYYY-MM-DD: name}, saved by holidays.py."""
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "asp_suspensions.json")
+    return json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
 
 
 def hn_txt(v, boro):
