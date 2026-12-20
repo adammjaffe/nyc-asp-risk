@@ -419,7 +419,9 @@ def apply_calibration(b, pts):
 
 # ---------------------------------------------------------------- 6. outputs
 
-def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None):
+def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None, pids=None):
+    sweeps, win = sweeps
+    pids = pids or {}
     os.makedirs(os.path.join(outdir, "tiles"), exist_ok=True)
     for f in glob.glob(os.path.join(outdir, "tiles", "*.json")):
         os.remove(f)
@@ -440,7 +442,7 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
         dx, dy = c.x - a.x, c.y - a.y
         nx, ny = (-dy, dx) if r.side == "L" else (dy, -dx)
         s = sched[r.bf]
-        sw = sweeps.get(str(r.physicalid))
+        sw = broom_stats(pids.get(r.bf, [r.physicalid]), s["days"], sweeps, win)
         rec = dict(
             id=r.bf, st=r.street, b=int(r.boro), side=compass(nx, ny),
             hn=[r.lo_txt, r.hi_txt] if r.lo_txt else None,
@@ -469,18 +471,65 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
     print(f"  wrote {len(tiles):,} tiles to {outdir}")
 
 
-def load_sweeps(path):
-    if not os.path.exists(path):
-        return {}
+def load_sweeps(data):
+    """Broom-visit data -> ({physical_id: {dow: distinct days visited, last}}, window info).
+
+    Window info = (first day, last day, set of days the brooms did not run citywide,
+    counts of each weekday in the window excluding those days)."""
+    path = os.path.join(data, "sweeps.csv")
+    daily_path = os.path.join(data, "sweeps_daily.csv")
+    if not (os.path.exists(path) and os.path.exists(daily_path)):
+        return {}, None
+    daily = pd.read_csv(daily_path, dtype=str)
+    daily["day"] = pd.to_datetime(daily.day.str[:10])
+    daily["visits"] = daily.visits.astype(int)
+    first, last = daily.day.min(), daily.day.max()
+    ser = daily.set_index("day").visits.reindex(pd.date_range(first, last), fill_value=0)
+    dow = ser.index.dayofweek
+    typ = pd.Series(index=ser.index, dtype=float)
+    for d in range(7):
+        sub = ser[dow == d]
+        typ[sub.index] = sub.rolling(9, center=True, min_periods=3).median()
+    # The feed only logs real volume from late 2024 (a handful of visits a day before that), so start
+    # counting at the first day with at least 20% of the typical weekday volume.
+    first = ser.index[ser.values >= 0.2 * ser[dow < 5].median()][0]
+    ser, typ, dow = ser[ser.index >= first], typ[typ.index >= first], dow[dow.size - len(ser[ser.index >= first]):]
+    off = {d for d in ser.index[(dow < 5) & (typ > 500) & (ser < 0.15 * typ)]}
+    for d, n in load_official_calendar().items():       # official holidays inside the window
+        if first <= pd.Timestamp(d) <= last:
+            off.add(pd.Timestamp(d))
+    possible = Counter(d.dayofweek for d in ser.index if d not in off)
+    print(f"  broom data {first.date()} to {last.date()}; {len(off)} days with no sweeping")
     s = pd.read_csv(path, dtype=str).dropna(subset=["physical_id", "dow", "visits"])
     s["visits"] = s.visits.astype(int)
     s["dow"] = s.dow.astype(int)   # 0 = Sunday in Socrata
     out = {}
     for pid, g in s.groupby("physical_id"):
         by = {(int(d) + 6) % 7: int(v) for d, v in zip(g.dow, g.visits)}  # -> 0 = Monday
-        out[pid] = dict(n=int(g.visits.sum()), last=g.last_visit.max()[:10],
-                        dow=[by.get(i, 0) for i in range(7)])
-    return out
+        out[pid] = dict(by=by, last=g.last_visit.max()[:10])
+    return out, dict(first=first, last=last, possible=possible)
+
+
+def broom_stats(pids, days, sweeps, win):
+    """Share of scheduled cleaning days on which the broom came, averaged over the block face's segments."""
+    if not sweeps or not win:
+        return None
+    poss = sum(win["possible"][d] for d in days)
+    if poss == 0:
+        return None
+    fr, last, seen = [], "", 0
+    for pid in pids:
+        sw = sweeps.get(str(pid))
+        if not sw:
+            continue
+        v = sum(min(sw["by"].get(d, 0), win["possible"][d]) for d in days)
+        fr.append(v / poss)
+        seen += v
+        last = max(last, sw["last"])
+    if not fr:
+        return dict(v=0, of=int(poss), f=0.0, since=str(win["first"].date()))
+    return dict(v=int(round(seen / len(fr))), of=int(poss), f=round(float(np.mean(fr)), 3),
+                since=str(win["first"].date()), last=last)
 
 
 def prepare(data):
@@ -503,6 +552,7 @@ def prepare(data):
     bfs["cy"] = bfs.geom.map(lambda x: x.centroid.y)
     bfs["lo_txt"] = [hn_txt(v, bo) for v, bo in zip(bfs.lo, bfs.boro)]
     bfs["hi_txt"] = [hn_txt(v, bo) for v, bo in zip(bfs.hi, bfs.boro)]
+    bfs.attrs["pids"] = g.groupby("bf").physicalid.unique().map(list).to_dict()
     return bfs, sched, matched, t, start, end, susp
 
 
@@ -514,6 +564,7 @@ def main():
     args, _ = ap.parse_known_args()
 
     bfs, sched, matched, t, start, end, susp = prepare(args.data)
+    bf_pids = bfs.attrs.get("pids", {})
     official = load_official_calendar()
     susp = susp | {pd.Timestamp(d) for d in official if start <= pd.Timestamp(d) <= end}
     print(f"  {len(susp)} suspension days after adding DOT's official calendar")
@@ -528,7 +579,7 @@ def main():
     os.makedirs(os.path.dirname(args.csv) or ".", exist_ok=True)
     b.drop(columns=["geom"]).to_csv(args.csv, index=False)
     print("6. website data")
-    write_site(b, sched, load_sweeps(os.path.join(args.data, "sweeps.csv")), args.out, start, end, susp, stats_,
+    write_site(b, sched, load_sweeps(args.data), args.out, start, end, susp, stats_, pids=bf_pids,
                upcoming={d: n for d, n in official.items() if d >= (pd.Timestamp.today() - pd.Timedelta(days=2)).strftime("%Y-%m-%d")})
 
 

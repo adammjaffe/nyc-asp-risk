@@ -171,8 +171,10 @@ function renderResult(rec) {
     facts.push(o <= 5 ? "Tickets here are usually written right at the start of the window."
       : `Tickets here are usually written about ${o} minutes after the window starts.`);
   }
-  if (rec.broom && rec.broom.n) {
-    facts.push(`The Sanitation street sweeper logged ${rec.broom.n} visits to this street segment since Oct 2023, most recently ${fmtDate(rec.broom.last)}.`);
+  if (rec.broom) {
+    const b = rec.broom;
+    facts.push(`The Sanitation street sweeper came on <strong>${b.v}</strong> of ${b.of} scheduled cleaning days since ${fmtDate(b.since)} ` +
+      `(<strong>${pct(b.f)}</strong>)${b.last ? `, most recently ${fmtDate(b.last)}` : ""}.`);
   }
   if (rec.mixed) facts.push("Signs on this block side don't all agree. Check the sign nearest your car.");
 

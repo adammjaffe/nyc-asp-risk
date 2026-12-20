@@ -9,7 +9,7 @@ How the site turns public NYC data into a street cleaning schedule and a ticket 
 | Street Centerline (CSCL) | `inkn-q76z` | Block sides (`l_blockfaceid` / `r_blockfaceid`), house number ranges, street codes, geometry |
 | Parking Regulation Locations and Signs | `nfid-uabd` | Current signs with the sanitation broom symbol: days and hours of each cleaning window |
 | Parking Violations Issued, FY2025–FY2027 | `m5vz-tzqv`, `9mwx-gamw`, `pvqr-7yc4` | Violation code 21 (street cleaning) tickets |
-| SweepNYC Street Cleaning | `c23c-uwsm` | Mechanical broom visits per street segment (shown for context only) |
+| SweepNYC Street Cleaning | `c23c-uwsm` | Mechanical broom visits per street segment: share of scheduled cleaning days the broom came (shown, not yet used in the model) |
 | NYC GeoSearch | (API) | Turning a typed address into a point, in the browser |
 | DOT ASP suspension calendar (PDF, this year and next) | nyc.gov | Upcoming holiday suspensions; also added to the inferred suspension days |
 
@@ -29,6 +29,10 @@ Adjudication outcomes (`nc67-uf89`) are **not** used: a ticket that was later di
    - **Ticket risk** `= p × 0.85`, the assumed chance that an agent who comes tickets a particular illegally parked car. The likely range uses the 10th–90th percentile of `r` and a catch rate of 75%–95%.
 6. **Calibration.** The model is fitted on the first half of the period and compared with what happened in the second half. Block sides that look extreme in one period are less extreme in the next, so the top of the scale is pulled in using that out-of-time comparison (a monotone map in 20 bins).
 7. **Limited data notice.** When a block side has 5 or fewer ticketed cleaning days (or the precinct prior carries ≥ 37.5% of the weight), the site shows a "Limited data" notice saying part of the estimate is borrowed from nearby blocks in the precinct, with the precinct's typical risk.
+
+## Sweeper visits
+
+For each block side: distinct days the DSNY broom was logged on the segment(s), on the block's scheduled weekdays, divided by the number of such weekdays in the window, excluding days the brooms didn't run citywide (holidays, snow). The feed only logs real volume from late September 2024, so the window starts at the first day with at least 20% of typical weekday volume. The share is a lower bound if the GPS feed misses some trips.
 
 ## Validation (fit on Jul 2024–Sep 2025, test on Sep 2025–Nov 2026)
 
