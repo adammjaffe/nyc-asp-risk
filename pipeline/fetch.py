@@ -42,6 +42,20 @@ SIGN_COLS = ("order_number,borough,on_street,from_street,to_street,side_of_stree
              "sign_code,sign_description,sign_x_coord,sign_y_coord")
 
 
+def check_token(session):
+    """Say whether SOCRATA_APP_TOKEN is set and accepted; drop it if the portal rejects it."""
+    token = os.environ.get("SOCRATA_APP_TOKEN")
+    if not token:
+        print("app token: not set (using shared anonymous rate limit)")
+        return
+    r = session.get(f"{BASE}/inkn-q76z.json", params={"$limit": 1}, headers={"X-App-Token": token}, timeout=60)
+    if r.ok:
+        print("app token: set and accepted")
+    else:
+        print(f"app token: set but REJECTED (HTTP {r.status_code}); continuing without it")
+        os.environ.pop("SOCRATA_APP_TOKEN", None)
+
+
 def soql_csv(dataset, query, session):
     """Run a SoQL query, paging with LIMIT/OFFSET, and return one DataFrame."""
     headers = {}
@@ -120,6 +134,7 @@ def main():
     args, _ = ap.parse_known_args()  # tolerate IDE-injected argv
     os.makedirs(args.data, exist_ok=True)
     s = requests.Session()
+    check_token(s)
     fy_now = current_fiscal_year()
 
     def need(name, always=False):
