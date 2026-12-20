@@ -217,10 +217,18 @@ function titleCase(s) {
 // ------------------------------------------------------------------ map
 
 const map = L.map("map", { zoomControl: true }).setView([40.7128, -73.95], 12);
-L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+// Basemap: CARTO light tiles, falling back to OpenStreetMap's own tiles if CARTO fails to load.
+const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 19,
+});
+const carto = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
   maxZoom: 20, subdomains: "abcd",
 }).addTo(map);
+let tileErrors = 0;
+carto.on("tileerror", () => {
+  if (++tileErrors === 3) { map.removeLayer(carto); osm.addTo(map).bringToBack(); }
+});
 const layer = L.layerGroup().addTo(map);
 let marker = null;
 
