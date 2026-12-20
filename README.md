@@ -1,2 +1,32 @@
-# nyc-asp-risk
-Estimate the chance of an NYC alternate side parking (street cleaning) ticket on any block
+# NYC street cleaning ticket risk
+
+A static website: type an address or share your location, and see the alternate side parking (street cleaning) schedule for that side of the block and the estimated chance of a ticket if you stay parked through the window. Built entirely from NYC Open Data. Runs at $0/month on GitHub Pages.
+
+See [METHODS.md](METHODS.md) for how the numbers are made.
+
+## Layout
+
+```
+pipeline/fetch.py     download raw data from NYC Open Data (Socrata API)
+pipeline/build.py     block sides, sign schedules, ticket matching, model, site JSON
+pipeline/validate.py  out-of-time check of the model
+site/                 the website (vanilla JS + Leaflet); site/data/ is generated
+.github/workflows/    monthly rebuild and deploy to GitHub Pages
+```
+
+## Run locally
+
+```bash
+pip install -r requirements.txt
+python pipeline/fetch.py --data data/raw      # ~5 min, ~350 MB
+python pipeline/build.py --data data/raw      # ~3 min, writes site/data/
+cd site && python -m http.server 8000         # open http://localhost:8000
+```
+
+Set `SOCRATA_APP_TOKEN` (free, from data.cityofnewyork.us) to avoid API throttling. New fiscal-year ticket datasets are found automatically by name in the Open Data catalog.
+
+## Data refresh
+
+`.github/workflows/build.yml` runs on the 3rd of each month (and on pushes to `main`): it downloads the latest data, rebuilds, and deploys to GitHub Pages.
+
+Not affiliated with the City of New York. Estimates, not advice: always follow posted signs.

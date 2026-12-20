@@ -1,0 +1,346 @@
+"use strict";
+// NYC street cleaning ticket risk: front end. Static data in data/, addresses via NYC GeoSearch.
+
+const GEOSEARCH = "https://geosearch.planninglabs.nyc/v2";
+const DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DAY_LONG = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const BORO = ["", "Manhattan", "Bronx", "Brooklyn", "Queens", "Staten Island"];
+const $ = (s) => document.querySelector(s);
+
+let META = null;
+const tileCache = new Map();      // key -> Promise<array>
+const drawn = new Map();          // block face id -> {rec, line}
+let selected = null;
+
+// ------------------------------------------------------------------ helpers
+
+const ABBR = { EAST: "E", WEST: "W", NORTH: "N", SOUTH: "S", STREET: "ST", AVENUE: "AVE", PLACE: "PL", ROAD: "RD",
+  BOULEVARD: "BLVD", DRIVE: "DR", PARKWAY: "PKWY", LANE: "LN", TERRACE: "TER", COURT: "CT", HIGHWAY: "HWY",
+  SAINT: "ST", EXPRESSWAY: "EXPY", CONCOURSE: "CONC", PLAZA: "PLZ", AV: "AVE", STR: "ST" };
+function normStreet(s) {
+  return (s || "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(Boolean)
+    .map((t) => ABBR[t] || t).map((t) => t.replace(/^(\d+)(ST|ND|RD|TH)$/, "$1")).join(" ");
+}
+function houseNum(s) {
+  if (!s) return null;
+  s = String(s).trim().toUpperCase();
+  let m = s.match(/^(\d+)\s*-\s*(\d+)[A-Z]?$/);
+  if (m) return +m[1] * 1000 + +m[2];
+  m = s.match(/^(\d+)/);
+  return m ? +m[1] : null;
+}
+function fmtTime(min) {
+  min = ((min % 1440) + 1440) % 1440;
+  const h = Math.floor(min / 60), m = min % 60;
+  if (m === 0 && h === 12) return "noon";
+  if (m === 0 && h === 0) return "midnight";
+  const s = h < 12 ? "AM" : "PM", h12 = h % 12 || 12;
+  return m ? `${h12}:${String(m).padStart(2, "0")} ${s}` : `${h12} ${s}`;
+}
+function fmtDays(days) {
+  if (days.length === 6 && !days.includes(6)) return "Monday to Saturday";
+  if (days.length === 1) return DAY_LONG[days[0]] + "s";
+  return days.map((d) => DAY_LONG[d]).join(", ").replace(/, ([^,]*)$/, " and $1");
+}
+function pct(x) { return Math.round(x * 100) + "%"; }
+function oddsWords(r) {
+  if (r >= 0.9) return "Very likely";
+  if (r < 0.03) return "Unlikely, under 1 in 30";
+  const n = Math.round(1 / r);
+  return n <= 1 ? "Very likely" : `About 1 in ${n}`;
+}
+function riskColor(r) {
+  return r < 0.1 ? "#2a9d4b" : r < 0.25 ? "#9ccc3d" : r < 0.5 ? "#f2b134" : r < 0.75 ? "#e8702a" : "#c8312b";
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function fmtDate(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+// New York wall-clock time, independent of the visitor's time zone
+function nyNow() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric",
+    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short" })
+    .formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return { y: +p.year, m: +p.month, d: +p.day, min: +p.hour * 60 + +p.minute, dow: DAY.indexOf(p.weekday) };
+}
+function nextCleaning(rec) {
+  const now = nyNow();
+  const susp = new Set(META.upcoming_suspensions || []);
+  const [start, end] = rec.t;
+  for (let i = 0; i < 15; i++) {
+    const dt = new Date(Date.UTC(now.y, now.m - 1, now.d + i));
+    const dow = (dt.getUTCDay() + 6) % 7;
+    if (!rec.days.includes(dow)) continue;
+    const iso = dt.toISOString().slice(0, 10);
+    if (susp.has(iso)) continue;
+    const endAdj = end <= start ? end + 1440 : end;
+    if (i === 0 && now.min >= endAdj) continue;
+    const inProgress = i === 0 && now.min >= start && now.min < endAdj;
+    const label = i === 0 ? "today" : i === 1 ? "tomorrow" :
+      dt.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
+    return { label, inProgress, start, end };
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ data
+
+function tileKey(lon, lat) { return `${Math.floor(lon / META.tile)}_${Math.floor(lat / META.tile)}`; }
+function loadTile(key) {
+  if (!tileCache.has(key)) {
+    const known = META.tiles_set.has(key);
+    tileCache.set(key, known ? fetch(`data/tiles/${key}.json`).then((r) => r.json()).catch(() => []) : Promise.resolve([]));
+  }
+  return tileCache.get(key);
+}
+async function recordsAround(lat, lon) {
+  const tx = Math.floor(lon / META.tile), ty = Math.floor(lat / META.tile);
+  const keys = [];
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) keys.push(`${tx + dx}_${ty + dy}`);
+  const arrs = await Promise.all(keys.map(loadTile));
+  return arrs.flat();
+}
+
+// distance in metres from point to polyline (equirectangular, fine at block scale)
+function distToLine(lat, lon, coords) {
+  const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540;
+  let best = Infinity;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const ax = (coords[i][0] - lon) * kx, ay = (coords[i][1] - lat) * ky;
+    const bx = (coords[i + 1][0] - lon) * kx, by = (coords[i + 1][1] - lat) * ky;
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+    let t = L ? -(ax * dx + ay * dy) / L : 0;
+    t = Math.max(0, Math.min(1, t));
+    const px = ax + t * dx, py = ay + t * dy;
+    best = Math.min(best, Math.hypot(px, py));
+  }
+  return best;
+}
+
+async function findBlockface(lat, lon, addr) {
+  const recs = await recordsAround(lat, lon);
+  if (!recs.length) return null;
+  const scored = recs.map((r) => ({ r, d: distToLine(lat, lon, r.g) })).sort((a, b) => a.d - b.d);
+  if (addr && addr.street) {
+    const st = normStreet(addr.street), hn = houseNum(addr.housenumber);
+    const same = scored.filter((x) => x.d < 250 && normStreet(x.r.st) === st);
+    if (hn != null) {
+      const exact = same.find((x) => x.r.h && x.r.h[0] % 2 === hn % 2 && hn >= x.r.h[0] && hn <= x.r.h[1]);
+      if (exact) return exact.r;
+      const par = same.find((x) => x.r.h && x.r.h[0] % 2 === hn % 2);
+      if (par) return par.r;
+    }
+    if (same.length) return same[0].r;
+  }
+  return scored[0].d < 120 ? scored[0].r : null;
+}
+
+// ------------------------------------------------------------------ rendering
+
+function renderResult(rec) {
+  selected = rec;
+  const el = $("#result");
+  const nx = nextCleaning(rec);
+  const window = `${fmtTime(rec.t[0])} to ${fmtTime(rec.t[1])}`;
+  const range = rec.hn ? `${rec.hn[0]}–${rec.hn[1]}` : "";
+  const thin = rec.w >= META.thin;
+  const since = fmtDate(META.start);
+
+  let nextTxt = "";
+  if (nx) nextTxt = nx.inProgress ? `<strong>Cleaning window is on now</strong> (until ${fmtTime(nx.end)}).`
+    : `Next: <strong>${nx.label}, ${fmtTime(nx.start)}</strong>.`;
+
+  const facts = [];
+  facts.push(`Tickets were written here on <strong>${rec.k}</strong> of ${rec.n} scheduled cleaning days since ${since} (${rec.tix} tickets in all).`);
+  if (rec.off != null && rec.k >= 5) {
+    const o = rec.off;
+    facts.push(o <= 5 ? "Tickets here are usually written right at the start of the window."
+      : `Tickets here are usually written about ${o} minutes after the window starts.`);
+  }
+  if (rec.broom && rec.broom.n) {
+    facts.push(`The Sanitation street sweeper logged ${rec.broom.n} visits to this street segment since Oct 2023, most recently ${fmtDate(rec.broom.last)}.`);
+  }
+  if (rec.mixed) facts.push("Signs on this block side don't all agree. Check the sign nearest your car.");
+
+  let notice = "";
+  if (thin) {
+    const few = rec.k === 0 ? "No street cleaning tickets have been recorded"
+      : `Tickets were recorded on only ${rec.k} of ${rec.n} cleaning days`;
+    const avg = META.precinct_risk && META.precinct_risk[rec.pr];
+    notice = `<div class="notice" role="note"><strong>Limited data for this block</strong>
+      ${few} on this block side, so part of this estimate is borrowed from nearby blocks in the
+      ${ordinal(rec.pr)} Precinct${avg != null ? ` (typical risk there: ${pct(avg)})` : ""}. It could be further off than usual.</div>`;
+  }
+
+  el.innerHTML = `<div class="card">
+    <h2>${esc(titleCase(rec.st))}, ${rec.side} side</h2>
+    <div class="where">${range ? `House numbers ${esc(range)} · ` : ""}${BORO[rec.b]}</div>
+    <div class="sched"><div class="stitle">No parking ${fmtDays(rec.days)}, ${window}</div>${nextTxt ? `<div>${nextTxt}</div>` : ""}<div class="small"><a href="https://www.nyc.gov/html/dot/html/motorist/alternate-side-parking.shtml" target="_blank" rel="noopener">Check if alternate side parking is suspended</a></div></div>
+    <div>Chance of a ticket if you stay parked through the window:</div>
+    <div class="big"><span class="pct" style="color:${riskColor(rec.risk)}">${pct(rec.risk)}</span><span class="words">${oddsWords(rec.risk)}</span></div>
+    <div class="range">Likely range ${pct(rec.lo)} to ${pct(rec.hi)}</div>
+    ${notice}
+    <ul class="facts">${facts.map((f) => `<li>${f}</li>`).join("")}</ul>
+    <div class="other" id="otherside"></div>
+  </div>`;
+  el.hidden = false;
+  $("#status").textContent = "";
+  showOtherSide(rec);
+  highlight(rec);
+}
+
+async function showOtherSide(rec) {
+  const c = rec.g[Math.floor(rec.g.length / 2)];
+  const recs = await recordsAround(c[1], c[0]);
+  const other = recs.find((r) => r.pid === rec.pid && r.id !== rec.id);
+  const box = $("#otherside");
+  if (!box || selected !== rec) return;
+  if (other) {
+    box.innerHTML = `Other side of the street (${other.side} side): <strong>${pct(other.risk)}</strong>,
+      ${fmtDays(other.days)} ${fmtTime(other.t[0])}–${fmtTime(other.t[1])}. <button class="link" type="button">Show</button>`;
+    box.querySelector("button").onclick = () => renderResult(other);
+  } else {
+    box.textContent = "No street cleaning signs found for the other side of this street.";
+  }
+}
+function ordinal(n) {
+  const s = ["th", "st", "nd", "rd"], v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+function titleCase(s) {
+  return s.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\b(\d+)(St|Nd|Rd|Th)\b/g, (m, a, b) => a + b.toLowerCase())
+    .replace(/^(E|W|N|S) /, (m) => m);
+}
+
+// ------------------------------------------------------------------ map
+
+const map = L.map("map", { zoomControl: true }).setView([40.7128, -73.95], 12);
+L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+  maxZoom: 20, subdomains: "abcd",
+}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+let marker = null;
+
+const legend = L.control({ position: "bottomright" });
+legend.onAdd = () => {
+  const d = L.DomUtil.create("div", "legend");
+  d.innerHTML = "<strong>Ticket risk</strong><br>" + [[0.05, "under 10%"], [0.2, "10–25%"], [0.4, "25–50%"], [0.6, "50–75%"], [0.9, "over 75%"]]
+    .map(([r, t]) => `<i style="background:${riskColor(r)}"></i>${t}`).join("<br>") + "<br><small>Zoom in to see blocks</small>";
+  return d;
+};
+legend.addTo(map);
+
+async function drawVisible() {
+  if (!META || map.getZoom() < 15) { layer.clearLayers(); drawn.clear(); return; }
+  const b = map.getBounds();
+  const keys = [];
+  for (let x = Math.floor(b.getWest() / META.tile); x <= Math.floor(b.getEast() / META.tile); x++)
+    for (let y = Math.floor(b.getSouth() / META.tile); y <= Math.floor(b.getNorth() / META.tile); y++) keys.push(`${x}_${y}`);
+  if (keys.length > 40) return;
+  const recs = (await Promise.all(keys.map(loadTile))).flat();
+  for (const rec of recs) {
+    if (drawn.has(rec.id)) continue;
+    const line = L.polyline(rec.g.map(([x, y]) => [y, x]), { color: riskColor(rec.risk), weight: 5, opacity: 0.85 })
+      .on("click", () => { renderResult(rec); });
+    line.bindTooltip(`${titleCase(rec.st)} (${rec.side} side): ${pct(rec.risk)}`, { sticky: true });
+    line.addTo(layer);
+    drawn.set(rec.id, { rec, line });
+  }
+  if (selected) highlight(selected, false);
+}
+map.on("moveend", drawVisible);
+
+function highlight(rec, pan = true) {
+  for (const { rec: r, line } of drawn.values()) line.setStyle({ weight: r.id === rec.id ? 10 : 5, opacity: r.id === rec.id ? 1 : 0.6 });
+  if (pan) {
+    const bounds = L.latLngBounds(rec.g.map(([x, y]) => [y, x]));
+    map.fitBounds(bounds, { maxZoom: 18, padding: [60, 60] });
+  }
+}
+
+// ------------------------------------------------------------------ search
+
+async function lookup(lat, lon, addr) {
+  $("#status").textContent = "Finding the block…";
+  if (marker) marker.remove();
+  marker = L.circleMarker([lat, lon], { radius: 7, color: "#1f5fbf", fillOpacity: 0.9 }).addTo(map);
+  const rec = await findBlockface(lat, lon, addr);
+  if (!rec) {
+    $("#result").hidden = true;
+    $("#status").textContent = "No street cleaning schedule found on this block. It may not have alternate side parking, or its signs aren't in the City's data. Check the posted signs.";
+    map.setView([lat, lon], 17);
+    return;
+  }
+  renderResult(rec);
+}
+
+let suggestions = [], active = -1, debounce = null;
+$("#q").addEventListener("input", (e) => {
+  clearTimeout(debounce);
+  const text = e.target.value.trim();
+  if (text.length < 3) { hideSugg(); return; }
+  debounce = setTimeout(async () => {
+    try {
+      const r = await fetch(`${GEOSEARCH}/autocomplete?text=${encodeURIComponent(text)}`);
+      const j = await r.json();
+      suggestions = j.features.slice(0, 6);
+      showSugg();
+    } catch { hideSugg(); }
+  }, 200);
+});
+$("#q").addEventListener("keydown", (e) => {
+  const ul = $("#sugg");
+  if (ul.hidden) return;
+  if (e.key === "ArrowDown") { active = Math.min(active + 1, suggestions.length - 1); showSugg(); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { active = Math.max(active - 1, 0); showSugg(); e.preventDefault(); }
+  else if (e.key === "Escape") hideSugg();
+});
+function showSugg() {
+  const ul = $("#sugg");
+  if (!suggestions.length) { hideSugg(); return; }
+  ul.innerHTML = suggestions.map((f, i) => `<li role="option" data-i="${i}" aria-selected="${i === active}">${esc(f.properties.label.replace(/, USA$/, ""))}</li>`).join("");
+  ul.hidden = false;
+  ul.querySelectorAll("li").forEach((li) => li.addEventListener("mousedown", (ev) => { ev.preventDefault(); pick(suggestions[+li.dataset.i]); }));
+}
+function hideSugg() { $("#sugg").hidden = true; active = -1; }
+function pick(f) {
+  hideSugg();
+  $("#q").value = f.properties.label.replace(/, USA$/, "");
+  const [lon, lat] = f.geometry.coordinates;
+  lookup(lat, lon, f.properties);
+}
+$("#search").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (active >= 0 && suggestions[active]) { pick(suggestions[active]); return; }
+  const text = $("#q").value.trim();
+  if (!text) return;
+  $("#status").textContent = "Looking up the address…";
+  try {
+    const r = await fetch(`${GEOSEARCH}/search?text=${encodeURIComponent(text)}&size=1`);
+    const j = await r.json();
+    if (!j.features.length) { $("#status").textContent = "Couldn't find that address in NYC. Try adding the borough."; return; }
+    pick(j.features[0]);
+  } catch {
+    $("#status").textContent = "The address service didn't respond. Try again, or use your location.";
+  }
+});
+$("#gps").addEventListener("click", () => {
+  if (!navigator.geolocation) { $("#status").textContent = "Your browser doesn't share location."; return; }
+  $("#status").textContent = "Getting your location…";
+  navigator.geolocation.getCurrentPosition(
+    (p) => lookup(p.coords.latitude, p.coords.longitude, null),
+    () => { $("#status").textContent = "Couldn't get your location. Check that location access is allowed, or type an address."; },
+    { enableHighAccuracy: true, timeout: 15000 });
+});
+
+// ------------------------------------------------------------------ init
+
+fetch("data/meta.json").then((r) => r.json()).then((m) => {
+  META = m;
+  META.tiles_set = new Set(m.tiles);
+  $("#datainfo").textContent = `Data: ${m.stats.tickets.toLocaleString()} street cleaning tickets from ${fmtDate(m.start)} to ${fmtDate(m.end)}, covering ${m.stats.blockfaces.toLocaleString()} block sides. Updated ${fmtDate(m.built)}.`;
+  drawVisible();
+});

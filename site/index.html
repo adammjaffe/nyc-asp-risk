@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NYC Street Cleaning Ticket Risk</title>
+<meta name="description" content="Check the alternate side parking schedule for any NYC block and the estimated chance of a street cleaning ticket.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧹</text></svg>">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Will I get a street cleaning ticket?</h1>
+  <p class="sub">Alternate side parking schedule and ticket odds for any NYC block, from public city data.</p>
+</header>
+
+<main>
+  <section id="panel">
+    <form id="search" autocomplete="off">
+      <label for="q" class="vh">Address</label>
+      <div class="searchrow">
+        <input id="q" type="search" placeholder="Enter an address, e.g. 368 E 51 St Brooklyn" aria-autocomplete="list" aria-controls="sugg">
+        <button type="submit">Check</button>
+      </div>
+      <ul id="sugg" role="listbox" hidden></ul>
+      <button type="button" id="gps" class="secondary">📍 Use my location</button>
+    </form>
+
+    <div id="status" role="status" aria-live="polite"></div>
+    <div id="result" hidden></div>
+
+    <details class="about">
+      <summary>How this works</summary>
+      <p>Schedules come from NYC DOT's inventory of street cleaning signs. Ticket odds come from every street cleaning ticket (violation code 21) the City has published for the period shown, matched to each side of each block.</p>
+      <p>For each block side we count how many scheduled cleaning days had at least one ticket, correct for days an agent came but nobody was parked illegally, and assume an agent who comes tickets a given illegally parked car 85% of the time (we show a range of 75–95%).</p>
+      <p>Where a block has little data, the estimate is pulled toward the average for nearby blocks in the same police precinct, and we say so on the result.</p>
+      <p>Estimates, not advice. Always follow the posted signs and check whether <a href="https://www.nyc.gov/html/dot/html/motorist/alternate-side-parking.shtml" target="_blank" rel="noopener">alternate side parking is suspended</a> today. Not affiliated with the City of New York. <a href="https://github.com/adammjaffe/nyc-asp-risk/blob/main/METHODS.md" target="_blank" rel="noopener">Full method</a>.</p>
+      <p id="datainfo"></p>
+    </details>
+  </section>
+  <div id="map" aria-label="Map of block sides colored by ticket risk"></div>
+</main>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
