@@ -465,6 +465,11 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
             w=round(float(r.prior_weight), 2), pr=int(r.precinct), prisk=round(float(r.prior_risk), 3),
             off=None if pd.isna(r.offset) else int(r.offset),
             oh=r.ohist if isinstance(r.ohist, list) and r.k >= 5 else None,
+            # pieces of the estimate, shown on the site under "How this number was calculated"
+            cx=dict(r=round(float(r.r_post), 3), p=round(float(r.patrol), 3),
+                    **(dict(e=int(r.evidence), wp=int(r.walked), w=round(float(r.blend), 2),
+                            pp=round(float(r.prec_patrol), 3), po=round(float(r.patrol_old), 3))
+                       if "blend" in b.columns else {})),
         )
         if sw:
             rec["broom"] = sw
@@ -692,6 +697,10 @@ def recalibrate(b, rates, city, passed_only):
     P_hi = np.array([rates.get(int(x), (city, city, city))[2] for x in pr])
     old, old_lo, old_hi = b.patrol.values, b.risk_lo.values / CATCH_RANGE[0], b.risk_hi.values / CATCH_RANGE[1]
     b["patrol_old"] = old
+    b["evidence"] = pres
+    b["walked"] = pres - b.k.values
+    b["blend"] = w
+    b["prec_patrol"] = P
     b["patrol"] = w * P + (1 - w) * old
     b["risk"] = b.patrol * CATCH_RATE
     b["risk_lo"] = (w * P_lo + (1 - w) * old_lo) * CATCH_RANGE[0]
