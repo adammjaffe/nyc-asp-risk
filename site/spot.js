@@ -121,7 +121,8 @@ async function run() {
     drawResult(null);
     return;
   }
-  const ranked = ASPRank.rankSpots(cands, now, META.upcoming_suspensions || {}, { needMin });
+  const dayWorthMin = +$("#worth").value;
+  const ranked = ASPRank.rankSpots(cands, now, META.upcoming_suspensions || {}, { needMin, dayWorthMin });
   const usable = ranked.filter((c) => isFinite(c.score) && c.hours >= 2);
   const targets = (needMin != null && usable.some((c) => c.meets) ? usable.filter((c) => c.meets) : usable).slice(0, MAX_TARGETS);
 
@@ -378,6 +379,15 @@ $("#destmap").onclick = () => {
   $("#status").textContent = "Tap the map where you want to park near.";
   if (window.innerWidth <= 760) $("#map").scrollIntoView({ behavior: "smooth" });
 };
+
+function worthLabel() { const v = +$("#worth").value; $("#worthv").textContent = v === 0 ? "nothing" : v % 60 ? `${v} min` : `${v / 60} h`; }
+let rerun = null;
+$("#worth").addEventListener("input", () => {
+  worthLabel();
+  clearTimeout(rerun);
+  if (state.result) rerun = setTimeout(run, 400);    // re-rank and re-plan with the new weight
+});
+worthLabel();
 
 $("#spotform").addEventListener("submit", async (e) => {
   e.preventDefault();

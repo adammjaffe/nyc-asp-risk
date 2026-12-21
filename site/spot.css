@@ -30,3 +30,7 @@ ol.spots li.next { background: #f1f6ff; }
 .pin { border-radius: 50%; color: #fff; font: 700 12px/22px system-ui, sans-serif; text-align: center; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
 .arrow { color: #1f5fbf; font-size: 15px; line-height: 15px; text-align: center; text-shadow: 0 0 2px #fff, 0 0 2px #fff; }
 .mapmode #map { cursor: crosshair; }
+.slider { display: block; font-size: .92rem; color: var(--muted); margin: 0 0 12px; }
+.slider strong { color: var(--ink); }
+.slider input { display: block; width: 100%; margin: 6px 0 0; }
+.slider .ends { display: flex; justify-content: space-between; font-size: .78rem; }

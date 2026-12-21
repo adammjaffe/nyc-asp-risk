@@ -14,6 +14,7 @@
 
 (function (root) {
   const HORIZON_DAYS = 21;
+  const DAY_WORTH_MIN = 30;
 
   function isoDay(y, m, d) {
     return new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10);
@@ -38,19 +39,16 @@
     return { minutes: Infinity, inWindow: false, next: null, skipped };
   }
 
-  // Value of being free for `hours`, with diminishing returns: each doubling of the days free
-  // is worth one more day (1 day -> 24, 3 days -> 48, a week -> 72). Two weeks vs. two weeks and
-  // two hours is then a tie that walking distance decides.
-  function freeValue(hours) { return 24 * Math.log2(1 + hours / 24); }
-
-  // Rank candidate block faces. Each candidate: {rec, walkMin}. Higher score is better.
-  // Score = value of the time free, minus a walking penalty (walkCostPerMin per minute: by
-  // default an extra day free is worth about 5 minutes of walking), minus an optional
-  // ticket-risk penalty (riskWeight per unit of risk).
+  // Rank candidate block faces. Each candidate: {rec, walkMin} (one-way walk to the destination).
+  // Everything is in minutes of the driver's time. Higher score is better:
+  //   score = days free x dayWorthMin  -  2 x walkMin  -  riskWeight x risk
+  // dayWorthMin (default 30): how many minutes of walking one more day without moving the car is
+  // worth. The walk counts twice: to the destination now and back to the car when you move it.
+  // Time to park is the same wherever you park, so it doesn't change the order.
   // opts.needMin: if set, spots free for at least that many minutes always rank above the rest
   // (closest first among them, since every one of them is long enough); the rest follow by score.
   function rankSpots(cands, now, susp, opts = {}) {
-    const walkCost = opts.walkCostPerMin ?? 3;
+    const dayWorth = opts.dayWorthMin ?? DAY_WORTH_MIN;
     const riskWeight = opts.riskWeight ?? 0;
     const need = opts.needMin;
     return cands
@@ -59,14 +57,14 @@
         const hours = Math.min(f.minutes, HORIZON_DAYS * 1440) / 60;
         const meets = need == null ? null : !f.inWindow && f.minutes >= need;
         let score = f.inWindow ? -Infinity
-          : freeValue(hours) - walkCost * (c.walkMin || 0) - riskWeight * (c.rec.risk || 0);
+          : (hours / 24) * dayWorth - 2 * (c.walkMin || 0) - riskWeight * (c.rec.risk || 0);
         if (meets) score = 1e6 - (c.walkMin || 0) + hours / 1e4;
         return { ...c, free: f, hours, score, meets };
       })
       .sort((a, b) => b.score - a.score);
   }
 
-  const api = { minutesFree, rankSpots, freeValue, isoDay, HORIZON_DAYS };
+  const api = { minutesFree, rankSpots, isoDay, HORIZON_DAYS, DAY_WORTH_MIN };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.ASPRank = api;
 })(this);

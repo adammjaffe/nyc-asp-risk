@@ -26,10 +26,13 @@ assert.strictEqual(r[0].rec.id, "mon-thu");
 const f = minutesFree(TUE_FRI, { y: 2027, m: 3, d: 2, min: 540 }, susp);
 assert.strictEqual(f.inWindow, true);
 
-// An extra day free (Fri vs Thu) is worth a short extra walk, not a long one.
-r = rankSpots([{ rec: MON_THU, walkMin: 1 }, { rec: TUE_FRI, walkMin: 3 }], monEve, susp);
+// Default: an extra day free (Fri vs Thu) is worth 30 min of round-trip walking = 15 min each way.
+r = rankSpots([{ rec: MON_THU, walkMin: 1 }, { rec: TUE_FRI, walkMin: 14 }], monEve, susp);
 assert.strictEqual(r[0].rec.id, "tue-fri");
-r = rankSpots([{ rec: MON_THU, walkMin: 1 }, { rec: TUE_FRI, walkMin: 12 }], monEve, susp);
+r = rankSpots([{ rec: MON_THU, walkMin: 1 }, { rec: TUE_FRI, walkMin: 17 }], monEve, susp);
+assert.strictEqual(r[0].rec.id, "mon-thu");
+// The slider: if a day is only worth 5 minutes, a 4-minute-farther walk loses.
+r = rankSpots([{ rec: MON_THU, walkMin: 1 }, { rec: TUE_FRI, walkMin: 5 }], monEve, susp, { dayWorthMin: 5 });
 assert.strictEqual(r[0].rec.id, "mon-thu");
 console.log("rank tests passed");
 
