@@ -1,8 +1,8 @@
 """How often an officer comes to each block side during its cleaning window.
 
-A ticket proves an officer came. A window without a ticket proves nothing: either nobody came, or
-an officer came and wrote no ticket there (a "no-ticket visit"). This module estimates how many
-windows had a visit of either kind. METHODS.md explains the formulas; the symbols match.
+The question: in how many cleaning windows did an officer visit this block side? The minimum is the
+number of windows with a ticket. This module adds an estimate of the visits where no ticket was
+written ("no-ticket visits"). METHODS.md explains the formulas; the symbols match.
 
   1. Tracks. One officer's tickets in one day, for every violation code, in the order written.
      NYPD tickets carry the officer's id. DSNY tickets don't, but ticket numbers run in sequence on
@@ -10,11 +10,12 @@ windows had a visit of either kind. METHODS.md explains the formulas; the symbol
   2. Passes. Between two consecutive stops at most GAP_MIN minutes and GAP_FT feet apart, the officer
      is taken to have used the shortest street path. Every block side on the path whose cleaning
      window was open was passed.
-  3. Per block side: n windows, k ticketed, m passed (worked out with the block's own tickets
-     hidden), h both. h / k is the share of visits the passes detect.
-         q = h / m        share of visits that end in a ticket
+  3. Per block side: n windows, k ticketed, m found by the routes (worked out with the block's own
+     tickets hidden), h both ticketed and found. h / k is the share of known visits the routes find,
+     so visits = m / (h / k). That equals k / q with q = h / m, the share of visits that end in a
+     ticket, which is the form used here because q is steadier for a single block side:
          V = (k / n) / q  share of windows with a visit
-     Block sides with FEW_TICKETED ticketed windows or fewer use V pooled over similar block sides.
+     Block sides with FEW_TICKETED ticketed windows or fewer use V from similar ones in the precinct.
 """
 import glob
 import heapq
@@ -35,6 +36,7 @@ Q_WEIGHT = 10         # passed windows' worth of weight on the group value of q 
 PREC_WEIGHT = 50      # expected ticketed passes' worth of weight on the citywide value in the precinct factor
 R_BANDS = [0, .03, .06, .1, .15, .2, .3, .45, 1.01]            # ticketed share of windows
 FEW_TICKETED = 5      # block sides with this many ticketed windows or fewer use a group estimate
+FEW_PREC_WEIGHT = 20  # the same for those group estimates (5-50 did about equally well on held-out weeks)
 PASS_BANDS = [-1, .02, .05, .1, .17, .3, 1.01]                 # passed share of windows
 
 
@@ -264,14 +266,20 @@ def visit_rate(c, precinct):
     spread = np.exp(1.28 * np.sqrt((1 - r) / c.k.clip(lower=1) + (1 - q) / (q * (c.m + Q_WEIGHT))))
     lo, hi = v / spread, v * spread
 
-    # block sides with few or none: pooled V of all such block sides passed about as often
+    # block sides with few or none: pooled V of all such block sides passed about as often, adjusted
+    # to the precinct
     pband = pd.Series(pd.cut(c.m / c.n, PASS_BANDS, labels=False))
     g = c[few].groupby(pband[few])[["n", "k", "m", "h"]].sum().reindex(range(len(PASS_BANDS) - 1))
     pooled = (g.k * g.m / (g.n * g.h)).where(g.h > 0).interpolate(limit_direction="both").clip(upper=1).values
     j = pband.values
-    v = v.where(~few, pooled[j])
-    lo = lo.where(~few, np.r_[pooled[0] / 2, pooled][j])
-    hi = hi.where(~few, np.r_[pooled, 1][j + 1])
+    # precinct factor: windows both ticketed and passed that the citywide figure implies, over the actual number
+    cell = c[few].groupby([p[few], pband[few]])[["n", "k", "m", "h"]].sum()
+    implied = cell.k * cell.m / (cell.n * pooled[cell.index.get_level_values(1).astype(int)])
+    near = (implied.groupby(level=0).sum() + FEW_PREC_WEIGHT) / (cell.h.groupby(level=0).sum() + FEW_PREC_WEIGHT)
+    near = p.map(near).fillna(1)
+    v = v.where(~few, pooled[j] * near)
+    lo = lo.where(~few, np.r_[pooled[0] / 2, pooled][j] * near)
+    hi = hi.where(~few, np.r_[pooled, 1][j + 1] * near)
 
     v = np.maximum(np.minimum(v, 1), seen)
     return pd.DataFrame(dict(v=v, lo=np.maximum(np.minimum(lo, v), seen), hi=np.maximum(np.minimum(hi, 1), v),

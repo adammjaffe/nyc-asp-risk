@@ -188,7 +188,7 @@ function renderResult(rec) {
     const have = rec.k === 0 ? `No street cleaning ticket was recorded here in ${rec.n} cleaning windows`
       : `Tickets were recorded in only ${rec.k} of ${rec.n} cleaning windows here`;
     notice = `<div class="notice" role="note"><strong>Limited data for this block</strong>
-      ${have}, too few to work out this block side's own number. The estimate is borrowed from similar block sides, so it could be well off.</div>`;
+      ${have}, too few to work out this block side's own number. The estimate is borrowed from similar block sides in the ${ordinal(rec.pr)} Precinct, so it could be well off.</div>`;
   }
 
   el.innerHTML = `<div class="card">
@@ -228,29 +228,17 @@ function renderResult(rec) {
   highlight(rec);
 }
 
-// step-by-step account of the risk number for one block side (formulas: METHODS.md)
+// short account of the risk number for one block side (formulas: METHODS.md)
 function calcLine(rec) {
-  const c = rec.cx;
-  if (!c) return "";
-  const r = rec.k / rec.n, seen = c.s / rec.n, b = (x) => `<strong>${x}</strong>`;
-  const one = (x) => (x > 0 ? (x * 100).toFixed(1) + "%" : "0%");
-  const steps = [`There were ${b(rec.n)} cleaning windows in the data. In ${b(rec.k)} of them someone got a street cleaning ticket here (${one(r)}).
-    That undercounts visits, because an agent can come and write no ticket.`];
-  steps.push(`So we rebuilt agents' routes from all the tickets they wrote, for any violation. Leaving out the tickets on this block side,
-    those routes cross it in ${b(c.m)} windows, and ${b(c.h)} of those had a street cleaning ticket here.`);
-  if (rec.few) {
-    const p = META.pass_bands, i = p.findIndex((x, j) => c.m / rec.n > x && c.m / rec.n <= p[j + 1]);
-    const band = p[i] < 0 ? `at most ${pct(p[1])}` : i === p.length - 2 ? `more than ${pct(p[i])}` : `${pct(p[i])} to ${pct(p[i + 1])}`;
-    steps.push(`With ${META.few_ticketed} or fewer ticketed windows, this block side can't support its own estimate. We use the one for all such block sides
-      in the city that the rebuilt routes cross in ${band} of windows.`);
-  } else {
-    steps.push(`That puts the share of visits that end in a ticket here at ${b(one(c.q))}, ${c.m < 10
-      ? "taken mostly from similar block sides because the routes rarely cross here" : "after blending in similar block sides to steady it"}.`);
-    steps.push(`Ticketed windows ÷ share of visits that end in a ticket = ${one(r)} ÷ ${one(c.q)} = ${b(pct(Math.abs(r / c.q - rec.risk) < 0.003 ? rec.risk : Math.min(r / c.q, 1)))}${r / c.q > 1 ? " (capped)" : ""}.`);
-  }
-  if (rec.risk <= seen + 0.001) steps.push(`A ticket or a route puts an agent here in ${c.s} of ${rec.n} windows, so the estimate can't be lower than ${b(pct(seen))}.`);
-  steps.push(`An agent comes in about ${b(pct(rec.risk))} of windows. We assume an agent who comes tickets every car breaking the rule, so that is your chance of a ticket. If agents let some cars go, the real chance is lower.`);
-  return `<details class="calc"><summary>How this number was calculated</summary><ol>${steps.map((x) => `<li>${x}</li>`).join("")}</ol>
+  const count = rec.k
+    ? `In <strong>${rec.k}</strong> of them someone got a street cleaning ticket here (${(rec.k / rec.n * 100).toFixed(1)}%). This undercounts how many times a patrol agent visited, since an agent can visit and not write a ticket.`
+    : "No one got a street cleaning ticket here in any of them. A patrol agent may still have visited, since an agent can visit and not write a ticket.";
+  const how = rec.few
+    ? "There are too few tickets here to work that out for this block side alone, so we estimated how many times a patrol agent visited from similar block sides in the precinct."
+    : "We estimated how many times a patrol agent visited by checking nearby blocks on their route.";
+  return `<details class="calc"><summary>How this number was calculated</summary>
+    <p>There were <strong>${rec.n}</strong> cleaning windows in the data. ${count}</p>
+    <p>${how} We estimate an agent comes in about <strong>${pct(rec.risk)}</strong> of windows.</p>
     <p class="small"><a href="https://github.com/adammjaffe/nyc-asp-risk/blob/main/METHODS.md#how-often-an-agent-comes" target="_blank" rel="noopener">Full method</a></p></details>`;
 }
 
