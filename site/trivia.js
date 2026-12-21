@@ -35,13 +35,25 @@ fetch("data/trivia.json").then((r) => r.json()).then((t) => {
     [fmt(t.per_year), "tickets a year, citywide"],
     [DAY[peakDow], `is the busiest day; ${hourName(peakHour)}–${hourName(peakHour + 1)} is the busiest hour`],
     [`${fmt(t.busiest_day.tickets)}`, `tickets on the single busiest day, ${date(t.busiest_day.date)} (a typical weekday sees about ${fmt(t.median_day)})`],
-    [`${t.minutes_after_start.median} min`, `typical wait after the window opens before the ticket is written. ${Math.round(t.minutes_after_start.within15 * 100)}% come in the first 15 minutes`],
+    [`${t.minutes_after_start.median} min`, `typical wait after the window opens before the ticket is written. ${Math.round(t.minutes_after_start.within15 * 100)}% come in the first 15 minutes`, "#timing"],
     [`${fmt(top.tickets)}`, `tickets on the most ticketed block side: ${title(top.st)}, ${top.side} side, ${top.boro}`],
   ];
   if (t.late && t.late.late_share) tiles.push([`${Math.round(t.late.late_share * 100)}%`, `of ${t.late.year} tickets picked up late fees, up to $${t.late.max_penalty} on top of the $${t.late.fine} fine`]);
   if (t.sweeper && t.sweeper.median) tiles.push([`${Math.round(t.sweeper.median * 100)}%`, `of scheduled cleaning days get a sweeper visit on the typical block side (since ${short(t.sweeper.since)})`]);
   tiles.push([fmt(t.no_ticket_blocks), `of ${fmt(t.blocks)} block sides with cleaning signs had no tickets at all`]);
-  $("#tiles").innerHTML = tiles.map(([n, l]) => `<div class="tile"><div class="n">${esc(n)}</div><div class="l">${esc(l)}</div></div>`).join("");
+  $("#tiles").innerHTML = tiles.map(([n, l, href]) => `<div class="tile"><div class="n">${esc(n)}</div><div class="l">${esc(l)}${href ? ` <a href="${href}">See the histogram ↓</a>` : ""}</div></div>`).join("");
+
+  // when in the window tickets are written
+  if (t.offset_hist) {
+    const bins = t.offset_bins, mx = Math.max(...t.offset_hist), tot = t.offset_hist.reduce((a, b) => a + b, 0);
+    const lbl = (m) => m === 0 ? "start" : (m > 0 ? `+${m}` : `${m}`);
+    $("#ohist").innerHTML = t.offset_hist.map((v, i) => {
+      const a = bins[i], b2 = bins[i + 1];
+      return `<div class="hcol${a >= 0 && a < 90 ? " win" : ""}" data-tip="${lbl(a)} to ${lbl(b2)} min: ${fmt(v)} tickets (${(v / tot * 100).toFixed(1)}%)"><div class="hbar" style="height:${(v / mx) * 100}%"></div></div>`;
+    }).join("");
+    $("#ohist").querySelectorAll(".hcol").forEach((c) => hover(c, c.dataset.tip));
+    $("#oticks").innerHTML = t.offset_hist.map((_, i) => `<span>${bins[i] % 30 === 0 ? lbl(bins[i]) : ""}</span>`).join("");
+  }
 
   // heat map
   const heat = $("#heat");
@@ -64,5 +76,8 @@ fetch("data/trivia.json").then((r) => r.json()).then((t) => {
   $("#blocks tbody").innerHTML = t.top_blocks.map((b, i) => `<tr><td>${i + 1}</td>
     <td>${esc(title(b.st))}, ${esc(b.side)} side${b.hn ? ` (${esc(b.hn)})` : ""}, ${esc(b.boro)}</td>
     <td class="num">${fmt(b.tickets)}</td><td class="num">${fmt(b.days)} of ${fmt(b.of)}</td><td class="num">$${fmt(b.fines)}</td></tr>`).join("");
+  if (t.top_segments) $("#segments tbody").innerHTML = t.top_segments.map((b, i) => `<tr><td>${i + 1}</td>
+    <td>${esc(title(b.st))}${b.hn ? ` (${esc(b.hn)})` : ""}, ${esc(b.boro)}</td>
+    <td class="num">${fmt(b.tickets)}</td><td class="num">${b.per_day.toFixed(1)}</td><td class="num">$${fmt(b.fines)}</td></tr>`).join("");
   $("#streets tbody").innerHTML = t.top_streets.map((s, i) => `<tr><td>${i + 1}</td><td>${esc(title(s.st))}, ${esc(s.boro)}</td><td class="num">${fmt(s.tickets)}</td></tr>`).join("");
 });
