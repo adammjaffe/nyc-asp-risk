@@ -27,8 +27,9 @@ Adjudication outcomes (`nc67-uf89`) are **not** used: a ticket that was later di
    - **Detection correction** `q`: a day with an agent but no illegally parked car leaves no ticket. Tickets per ticketed day follow a zero-truncated Poisson; solving its mean for λ gives `q = 1 − e^−λ`, the chance at least one car is parked illegally when an agent comes. The tickets-per-day mean is shrunk toward the precinct's mean with weight 3 days. `q` is floored at 0.3.
    - **Patrol rate** `p = r / q` (capped at 1).
    - **Ticket risk** `= p × 0.85`, the assumed chance that an agent who comes tickets a particular illegally parked car. The likely range uses the 10th–90th percentile of `r` and a catch rate of 75%–95%.
-6. **Calibration.** The model is fitted on the first half of the period and compared with what happened in the second half. Block sides that look extreme in one period are less extreme in the next, so the top of the scale is pulled in using that out-of-time comparison (a monotone map in 20 bins).
-7. **Limited data notice.** When a block side has 5 or fewer ticketed cleaning days (or the precinct prior carries ≥ 37.5% of the weight), the site shows a "Limited data" notice saying part of the estimate is borrowed from nearby blocks in the precinct, with the precinct's typical risk.
+6. **Patrol-rate recalibration** (replaces the patrol rate from step 5 when at least 1,000 walk-past block-days exist; see Patrols below). Each precinct gets a measured patrol rate `P`. Each block side blends `P` with its step-5 estimate by its evidence that agents come: `e` = ticketed days + walk-past days without a ticket, weight `e / (e + 2)`. A block side with no tickets and no walk-pasts keeps its low step-5 estimate. Risk `= patrol × 0.85`, as before. The "Limited data" precinct figure becomes `P × 0.85`.
+7. **Calibration.** The model is fitted on the first half of the period and compared with what happened in the second half. Block sides that look extreme in one period are less extreme in the next, so the top of the scale is pulled in using that out-of-time comparison (a monotone map in 20 bins). This is applied to the step-5 estimate before step 6.
+8. **Limited data notice.** When a block side has 5 or fewer ticketed cleaning days (or the precinct prior carries ≥ 37.5% of the weight), the site shows a "Limited data" notice saying part of the estimate is borrowed from nearby blocks in the precinct, with the precinct's typical risk.
 
 ## Sweeper visits
 
@@ -54,7 +55,11 @@ Before calibration, the top decile predicted 45% and saw 35%; calibration (step 
 No NYC dataset logs where parking enforcement patrols go (checked the Open Data catalog for patrol, traffic enforcement and agent datasets; NYPD Calls for Service and OATH summons data don't cover it). The ticket tables come closest: NYPD traffic agents (about two thirds of street-cleaning tickets) carry a stable agent id, and DSNY enforcement (the other third) carries its district command. Ordering an agent's tickets by time rebuilds the route.
 
 - A run ends after 45 minutes without a ticket. Output: agents and DSNY units out per cleaning day, tickets per agent-day, run length, and per precinct the agents per day, DSNY share and typical first and last ticket times.
-- **Walk-past check.** A block lying between two consecutive tickets by the same agent on the same street, at most one block and 5 minutes apart, during that block's cleaning window, was passed by an agent. On FY2027 data (Jul–Nov 2026, ~6,000 such block-days) only **16%** of those block-days got a ticket, while the model's q (chance a patrolled block has at least one car to ticket) averages **0.70** on the same blocks. Looser rules (up to 6 blocks, 10 minutes) give 20%. So either far fewer patrolled blocks have an illegally parked car than the zero-truncated Poisson implies, or agents skip cars they pass (catch rate below 85%); ticket data can't tell those apart. Either way, agents pass by more often than tickets show. This is reported, not yet used in the risk estimate.
+- **Walk-past check.** A block lying between two consecutive tickets by the same agent on the same street, at most one block and 5 minutes apart, during that block's cleaning window, was passed by an agent. On FY2027 data (Jul–Nov 2026, ~6,000 such block-days) only 16% of them got a ticket, while the zero-truncated Poisson `q` averaged 0.70 on the same blocks. Looser rules (up to 6 blocks, 10 minutes) give 20%.
+- **What it implies.** On a cleaning day a block gets a ticket if an agent comes (chance `P`) and finds a car to ticket (chance `Q`): `r = P × Q`. On walk-past days the agent came, so the ticketed share there estimates `Q`, and `P = r / Q`. Across all 8 bins of `r`, the walk-past ticketed share is close to the block's usual daily ticket rate (e.g. 0.07 vs 0.07, 0.16 vs 0.16, 0.44 vs 0.52), so `P` is about 1 citywide (ratio 1.12, 90% interval 1.06–1.17, capped at 1). Agents come nearly every cleaning day on blocks they walk. Low-ticket blocks on routes are low because few cars break the rule, not because nobody checks.
+- **Per precinct**, `P` = Σ usual rate / Σ walk-past tickets over that precinct's walk-past block-days, shrunk toward the city with 200 pseudo block-days and capped at 1. The range uses ±1.28 binomial standard errors on the ticket count.
+- **Effect** (FY2027 test build): median risk went from 9% to 46%. By ticketed days: 0 days 2% → 2% (unchanged), 1 day 6% → 31%, 2–3 days 12% → 50%, 4–10 days 21% → 66%, over 10 days 37% → 79%. With the full 2.4-year history more blocks have evidence of visits, so more sit near their precinct's rate.
+- **Limits.** Walk-pasts are found only between tickets, so they skew to busy routes. If agents let some illegally parked cars go, the walk-past share understates how many cars break the rule, and these risks are too high. Drivers who see an agent and move would make the walk-past share lower than `Q` and `P` too high. That is one reason `P` is capped at 1.
 
 ## Data latency
 
@@ -65,7 +70,7 @@ No NYC dataset logs where parking enforcement patrols go (checked the Open Data 
 
 ## Known limits
 
-- The 85% catch rate is an assumption; ticket data alone can't separate it from how many cars are parked illegally.
+- The 85% catch rate is an assumption. The walk-past check measures patrol frequency, but it can't separate how many cars are parked illegally from how many an agent lets go.
 - Block sides with signs that aren't in DOT's dataset, or whose tickets lack house numbers, are missing or under-counted.
 - Snow and emergency suspensions are announced on the day and aren't in DOT's calendar; the site links to DOT's status page.
 - Estimates describe the past ~2.4 years. Routes and enforcement change.

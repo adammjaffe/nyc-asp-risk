@@ -12,7 +12,9 @@ Steps
        q  = chance >= 1 car is parked illegally on a day the agent comes (zero-truncated Poisson)
        p  = r / q  = chance an agent patrols on a given sweep day
        risk = p * CATCH_RATE
-  6. Website JSON split into ~1 km tiles.
+  6. Patrols rebuilt from agent ids (patrols.py). Where enough blocks were walked past, p is
+     replaced by the measured precinct patrol rate, blended by each block's evidence of visits.
+  7. Website JSON split into ~1 km tiles.
 """
 import argparse
 import glob
@@ -588,7 +590,21 @@ def main():
                   calibration=[[round(x, 4), round(y, 4)] for x, y in calib])
     os.makedirs(os.path.dirname(args.csv) or ".", exist_ok=True)
     b.drop(columns=["geom"]).to_csv(args.csv, index=False)
-    print("6. website data")
+    print("6. patrols")
+    x, ps = patrols.summarize(t, start, end)
+    pres = None
+    if x is not None:
+        pres, pdays = patrols.passes(x, mt, b, seg_ranges(bfs), sched) or (None, None)
+        rates = patrols.patrol_rates(pdays, b)
+        if rates:
+            recalibrate(b, *rates)
+            pres["city_patrol_rate"] = round(rates[1], 3)
+            pres["precinct_patrol_rate"] = {str(k): round(v[0], 3) for k, v in rates[0].items()}
+            stats_["median_risk"] = round(float(b.risk.median()), 3)
+            b.drop(columns=["geom"]).to_csv(args.csv, index=False)
+        else:
+            print("  too few walk-past block-days; keeping the zero-truncated Poisson correction")
+    print("7. website data")
     fines = fine_summary(args.data)
     stats_["fines"] = fines
     broom_by_bf, side_by_bf, win = write_site(b, sched, load_sweeps(args.data), args.out, start, end, susp, stats_, pids=bf_pids,
@@ -598,12 +614,33 @@ def main():
     with open(os.path.join(args.out, "trivia.json"), "w", encoding="utf-8") as f:
         json.dump(tv, f, ensure_ascii=False)
     print("  wrote trivia.json")
-    print("7. patrols")
-    x, ps = patrols.summarize(t, start, end)
-    pres = None
-    if x is not None:
-        pres, _ = patrols.passes(x, mt, b, seg_ranges(bfs), sched) or (None, None)
     patrols.write(os.path.join(args.out, "patrols.json"), ps, pres)
+
+
+PRESENCE_HALF = 2   # days with evidence an agent came at which a block gets half the precinct rate
+
+
+def recalibrate(b, rates, city, passed_only):
+    """Replace the zero-truncated Poisson detection correction with the walk-past patrol rate.
+
+    A block with evidence that agents come (ticketed days plus walk-past days) gets its
+    precinct's patrol rate; a block with no such evidence keeps the old estimate, which is low
+    when it has no tickets. The blend weight is evidence / (evidence + PRESENCE_HALF)."""
+    pres = b.k.values + b.bf.map(passed_only).fillna(0).values
+    w = pres / (pres + PRESENCE_HALF)
+    pr = b.precinct.values
+    P = np.array([rates.get(int(x), (city, city, city))[0] for x in pr])
+    P_lo = np.array([rates.get(int(x), (city, city, city))[1] for x in pr])
+    P_hi = np.array([rates.get(int(x), (city, city, city))[2] for x in pr])
+    old, old_lo, old_hi = b.patrol.values, b.risk_lo.values / CATCH_RANGE[0], b.risk_hi.values / CATCH_RANGE[1]
+    b["patrol_old"] = old
+    b["patrol"] = w * P + (1 - w) * old
+    b["risk"] = b.patrol * CATCH_RATE
+    b["risk_lo"] = (w * P_lo + (1 - w) * old_lo) * CATCH_RANGE[0]
+    b["risk_hi"] = np.minimum(w * P_hi + (1 - w) * old_hi, 1) * CATCH_RANGE[1]
+    b["prior_risk"] = P * CATCH_RATE
+    print(f"  recalibrated with walk-past patrol rates (city {city:.2f}); median risk "
+          f"{np.median(old) * CATCH_RATE:.0%} -> {b.risk.median():.0%}")
 
 
 def seg_ranges(bfs):

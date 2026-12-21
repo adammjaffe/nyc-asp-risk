@@ -10,6 +10,8 @@ Outputs (site/data/patrols.json):
   citywide    agents and units out on a typical cleaning day, tickets per agent-day,
               how long a run lasts, and who writes the tickets (NYPD vs DSNY)
   precincts   the same per precinct, plus the typical first and last ticket time
+  rates       chance an agent comes on a cleaning day, per precinct (see patrol_rates),
+              which build.py uses for the risk estimate
   passes      blocks an agent walked past without writing a ticket: a block lying wholly
               between two consecutive tickets by the same agent on the same street, a few
               minutes apart, during that block's cleaning window. On those block-days the
@@ -155,6 +157,33 @@ def passes(x, mt, b, seg, sched):
     res["precincts"] = [dict(precinct=int(k), block_days=int(v.n), ticketed_share=round(float(v.obs), 3),
                              model_q=round(float(v.q), 3)) for k, v in pr.iterrows()]
     return res, p
+
+
+MIN_PASS_DAYS = 1000   # fewer walk-past block-days than this: keep the old detection correction
+PRIOR_DAYS = 200       # pseudo block-days pulling each precinct's patrol rate toward the city's
+
+
+def patrol_rates(p, b):
+    """Chance an agent comes on a cleaning day, per precinct, from the walk-past check.
+
+    On a cleaning day a block gets a ticket if an agent comes (chance P) and finds a car to
+    ticket (chance Q): r = P * Q. On walk-past days the agent did come, so the ticketed share
+    there estimates Q. P = r / Q is then the block's usual ticket rate over its walk-past rate,
+    summed over the walk-past block-days of a precinct and capped at 1.
+    Returns (rates {precinct: (P, lo, hi)}, city P, presence days per block face) or None."""
+    if p is None or len(p) < MIN_PASS_DAYS:
+        return None
+    j = p.merge(b[["bf", "precinct", "r_post"]], on="bf")
+    obs_bar = j.ticketed.mean()
+    city = min(1.0, j.r_post.sum() / max(j.ticketed.sum(), 1))
+    rates = {}
+    for pr, g in j.groupby("precinct"):
+        R, O = g.r_post.sum(), g.ticketed.sum()
+        R_, O_ = R + PRIOR_DAYS * obs_bar * city, O + PRIOR_DAYS * obs_bar
+        se = 1.28 * np.sqrt(O_)
+        rates[int(pr)] = (min(1.0, R_ / O_), min(1.0, R_ / (O_ + se)), min(1.0, R_ / max(O_ - se, 1)))
+    passed_only = p[~p.ticketed].groupby("bf").date.nunique()
+    return rates, city, passed_only
 
 
 def write(path, summary, pass_res):
