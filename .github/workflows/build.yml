@@ -29,7 +29,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       # older fiscal years never change: keep them between runs
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: data/raw
           key: raw-${{ github.run_id }}
@@ -43,7 +43,15 @@ jobs:
         env:
           SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
         run: python pipeline/fetch.py --data data/raw
+      # save right after the download, so a later failed step doesn't lose it
+      - uses: actions/cache/save@v4
+        with:
+          path: data/raw
+          key: raw-${{ github.run_id }}
       - name: Build block faces, model and site data
+        timeout-minutes: 30
+        env:
+          PYTHONUNBUFFERED: "1"
         run: python pipeline/build.py --data data/raw --out site/data --csv data/blockfaces.csv
       - name: Build the street graph for the best-spot finder
         run: python pipeline/streets.py --data data/raw --out site/data

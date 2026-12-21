@@ -17,6 +17,7 @@ Steps
   7. Website JSON split into ~1 km tiles.
 """
 import argparse
+import faulthandler
 import glob
 import json
 import math
@@ -631,6 +632,8 @@ def main():
     ap.add_argument("--out", default="site/data")
     ap.add_argument("--csv", default="data/blockfaces.csv")
     args, _ = ap.parse_known_args()
+    # if a step stalls, print where every 10 minutes so the Actions log shows it
+    faulthandler.dump_traceback_later(600, repeat=True)
     global DATA_DIR
     DATA_DIR = args.data
 
