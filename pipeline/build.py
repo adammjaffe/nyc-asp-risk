@@ -11,7 +11,7 @@ Steps
        r  = share of scheduled sweep days with >= 1 ticket   (beta-binomial, shrunk to precinct)
        q  = chance >= 1 car is parked illegally on a day the agent comes (zero-truncated Poisson)
        p  = r / q  = chance an agent patrols on a given sweep day
-       risk = p * CATCH_RATE
+       risk = p   (the chance an agent comes; we assume an agent who comes tickets an illegally parked car)
   6. Patrols rebuilt from agent ids (patrols.py). Where enough blocks were walked past, p is
      replaced by the measured precinct patrol rate, blended by each block's evidence of visits.
   7. Website JSON split into ~1 km tiles.
@@ -36,8 +36,6 @@ import warnings
 from shapely.ops import linemerge, transform
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
-CATCH_RATE = 0.85          # chance an agent who patrols the block tickets a given illegally parked car
-CATCH_RANGE = (0.75, 0.95)
 THIN_WEIGHT = 0.375        # show the "limited data" notice at or above this weight (= 5 or fewer ticketed days)
 DATA_DIR = "data/raw"
 OFF_BINS = list(range(-30, 181, 15))  # minutes relative to the window start, for timing histograms
@@ -380,13 +378,13 @@ def model(bfs, sched, matched, start, end, susp, quiet=False):
     b["r_post"] = r_post
     b["patrol"] = patrol
     b["q"] = q
-    b["risk"] = patrol * CATCH_RATE
-    b["risk_lo"] = np.minimum(r_lo / q, 1) * CATCH_RANGE[0]
-    b["risk_hi"] = np.minimum(r_hi / q, 1) * CATCH_RANGE[1]
+    b["risk"] = patrol
+    b["risk_lo"] = np.minimum(r_lo / q, 1)
+    b["risk_hi"] = np.minimum(r_hi / q, 1)
     # share of the estimate that comes from the precinct rather than this block: the larger of the
     # weight on the precinct's enforcement rate and the weight on its tickets-per-visit average
     b["prior_weight"] = np.maximum(w_prior, c0 / (k + c0))
-    b["prior_risk"] = np.minimum((alpha / (alpha + beta)) / q, 1) * CATCH_RATE
+    b["prior_risk"] = np.minimum((alpha / (alpha + beta)) / q, 1)
     if not quiet:
         print(f"  {len(b):,} block faces modelled; median risk {np.median(b.risk):.0%}; "
           f"{(b.prior_weight >= THIN_WEIGHT).mean():.0%} flagged as thin data")
@@ -419,10 +417,10 @@ def apply_calibration(b, pts):
     ratio = np.where(b.r_post.values > 0, cal / np.maximum(b.r_post.values, 1e-9), 1.0)
     for col in ["patrol"]:
         b[col] = np.minimum(b[col].values * ratio, 1)
-    b["risk"] = b.patrol * CATCH_RATE
-    b["risk_lo"] = np.minimum(b.risk_lo.values * ratio, CATCH_RANGE[0])
-    b["risk_hi"] = np.minimum(b.risk_hi.values * ratio, CATCH_RANGE[1])
-    b["prior_risk"] = np.minimum(b.prior_risk.values * ratio, CATCH_RATE)
+    b["risk"] = b.patrol
+    b["risk_lo"] = np.minimum(b.risk_lo.values * ratio, 1)
+    b["risk_hi"] = np.minimum(b.risk_hi.values * ratio, 1)
+    b["prior_risk"] = np.minimum(b.prior_risk.values * ratio, 1)
     print(f"  calibrated: median risk {b.risk.median():.0%}")
 
 
@@ -484,7 +482,7 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
             json.dump(recs, f, separators=(",", ":"))
     meta = dict(built=pd.Timestamp.today().strftime("%Y-%m-%d"), start=str(start.date()), end=str(end.date()),
                 suspended=[d.strftime("%Y-%m-%d") for d in sorted(susp)], tile=TILE, tiles=sorted(tiles),
-                catch=CATCH_RATE, catch_range=CATCH_RANGE, thin=THIN_WEIGHT, stats=stats_,
+                thin=THIN_WEIGHT, stats=stats_,
                 upcoming_suspensions=upcoming or {}, ticket_datasets=ticket_datasets(), offset_bins=OFF_BINS, broom_through=str(win['last'].date()) if win else None,
                 precinct_risk={str(k): round(float(v), 3) for k, v in b.groupby("precinct").risk.median().items()})
     with open(os.path.join(outdir, "meta.json"), "w", encoding="utf-8") as f:
@@ -695,19 +693,19 @@ def recalibrate(b, rates, city, passed_only):
     P = np.array([rates.get(int(x), (city, city, city))[0] for x in pr])
     P_lo = np.array([rates.get(int(x), (city, city, city))[1] for x in pr])
     P_hi = np.array([rates.get(int(x), (city, city, city))[2] for x in pr])
-    old, old_lo, old_hi = b.patrol.values, b.risk_lo.values / CATCH_RANGE[0], b.risk_hi.values / CATCH_RANGE[1]
+    old, old_lo, old_hi = b.patrol.values, b.risk_lo.values, b.risk_hi.values
     b["patrol_old"] = old
     b["evidence"] = pres
     b["walked"] = pres - b.k.values
     b["blend"] = w
     b["prec_patrol"] = P
     b["patrol"] = w * P + (1 - w) * old
-    b["risk"] = b.patrol * CATCH_RATE
-    b["risk_lo"] = (w * P_lo + (1 - w) * old_lo) * CATCH_RANGE[0]
-    b["risk_hi"] = np.minimum(w * P_hi + (1 - w) * old_hi, 1) * CATCH_RANGE[1]
-    b["prior_risk"] = P * CATCH_RATE
+    b["risk"] = b.patrol
+    b["risk_lo"] = w * P_lo + (1 - w) * old_lo
+    b["risk_hi"] = np.minimum(w * P_hi + (1 - w) * old_hi, 1)
+    b["prior_risk"] = P
     print(f"  recalibrated with walk-past patrol rates (city {city:.2f}); median risk "
-          f"{np.median(old) * CATCH_RATE:.0%} -> {b.risk.median():.0%}")
+          f"{np.median(old):.0%} -> {b.risk.median():.0%}")
 
 
 def seg_ranges(bfs):

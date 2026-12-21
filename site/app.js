@@ -198,7 +198,7 @@ function renderResult(rec) {
     <h2>${esc(titleCase(rec.st))}, ${rec.side} side</h2>
     <div class="where">${range ? `House numbers ${esc(range)} · ` : ""}${BORO[rec.b]}</div>
     <div class="sched"><div class="stitle">No parking ${fmtDays(rec.days)}, ${window}</div>${nextTxt ? `<div>${nextTxt}</div>` : ""}<div class="small"><a href="https://www.nyc.gov/html/dot/html/motorist/alternate-side-parking.shtml" target="_blank" rel="noopener">Snow or emergency suspensions: check DOT</a></div></div>
-    <div>Chance of a ticket if you stay parked through the window:</div>
+    <div>Chance an agent comes by during the window. That is the chance of a ticket if you stay parked through it, assuming an agent who comes tickets every car breaking the rule:</div>
     <div class="big"><span class="pct" style="color:${riskColor(rec.risk)}">${pct(rec.risk)}</span><span class="words">${oddsWords(rec.risk)}</span></div>
     <div class="range">Likely range ${pct(rec.lo)} to ${pct(rec.hi)}</div>
     ${calcLine(rec)}
@@ -235,7 +235,6 @@ function renderResult(rec) {
 function calcLine(rec) {
   const c = rec.cx;
   if (!c) return "";
-  const catchPct = pct(META.catch || 0.85);
   const steps = [`Tickets were written here on <strong>${rec.k} of ${rec.n}</strong> cleaning days
     (${pct(c.r)} after smoothing toward nearby blocks).`];
   if (c.w != null) {
@@ -251,7 +250,7 @@ function calcLine(rec) {
   } else {
     steps.push(`Allowing for days an agent came but found no illegally parked car, an agent comes on about <strong>${pct(c.p)}</strong> of cleaning days.`);
   }
-  steps.push(`${pct(c.p)} × ${catchPct} (assumed chance an agent tickets a given illegally parked car) = <strong>${pct(rec.risk)}</strong>.`);
+  steps.push(`We assume an agent who comes tickets every car parked there during the window, so your chance of a ticket is that same <strong>${pct(rec.risk)}</strong>. If agents sometimes let cars go, the real chance is lower.`);
   return `<details class="calc"><summary>How this number was calculated</summary><ol>${steps.map((x) => `<li>${x}</li>`).join("")}</ol>
     <p class="small"><a href="https://github.com/adammjaffe/nyc-asp-risk/blob/main/METHODS.md#patrols-pipelinepatrolspy-sitedatapatrolsjson" target="_blank" rel="noopener">Full method</a></p></details>`;
 }
