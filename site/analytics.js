@@ -1,6 +1,6 @@
 // Privacy-friendly page analytics (GoatCounter: free, no cookies, no consent banner needed).
 // To turn on: create a site at https://www.goatcounter.com and put its code below, e.g. "nyc-asp-risk".
-const GOATCOUNTER_CODE = "";
+const GOATCOUNTER_CODE = "adammjaffe";
 
 (function () {
   if (!GOATCOUNTER_CODE || location.hostname === "localhost") return;
