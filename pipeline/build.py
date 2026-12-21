@@ -424,7 +424,7 @@ def apply_calibration(b, pts):
 
 # ---------------------------------------------------------------- 6. outputs
 
-def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None, pids=None):
+def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None, pids=None, timing=None):
     sweeps, win = sweeps
     pids = pids or {}
     broom_by_bf, side_by_bf = {}, {}
@@ -464,6 +464,8 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
         )
         if sw:
             rec["broom"] = sw
+        if r.bf in (timing or {}):
+            rec["swt"] = timing[r.bf]
         broom_by_bf[r.bf] = sw
         side_by_bf[r.bf] = rec["side"]
         key = f"{math.floor(mid.x / TILE)}_{math.floor(mid.y / TILE)}"
@@ -519,6 +521,55 @@ def load_sweeps(data):
         by = {(int(d) + 6) % 7: int(v) for d, v in zip(g.dow, g.visits)}  # -> 0 = Monday
         out[pid] = dict(by=by, last=g.last_visit.max()[:10])
     return out, dict(first=first, last=last, possible=possible)
+
+
+def sweep_timing(data, b, sched, pids, min_own=10, donors=8, radius_ft=2600):
+    """When the broom passes each block side, as a histogram over OFF_BINS (minutes from window start).
+
+    Uses visits on the block's own segment(s) on its scheduled weekdays. Block sides with fewer than
+    `min_own` logged visits borrow the pooled histogram of up to `donors` nearby block sides (within
+    `radius_ft`) that have the same window start and share a cleaning weekday."""
+    path = os.path.join(data, "sweep_times.csv")
+    if not os.path.exists(path):
+        return {}
+    v = pd.read_csv(path, dtype={"physical_id": str}).dropna()
+    v["dow"] = (v.dow.astype(int) + 6) % 7                 # Socrata 0 = Sunday -> 0 = Monday
+    v["minute"] = v.h.astype(int) * 60 + v.q.astype(int) * 15 + 7
+    by_pid = {pid: (g.dow.values, g.minute.values, g.n.values) for pid, g in v.groupby("physical_id")}
+    edges = np.array(OFF_BINS)
+    own, meta_ = {}, {}
+    for r in b.itertuples(index=False):
+        s = sched[r.bf]
+        h = np.zeros(len(edges) - 1)
+        for pid in pids.get(r.bf, [r.physicalid]):
+            d = by_pid.get(str(pid))
+            if d is None:
+                continue
+            dows, mins, ns = d
+            ok = np.isin(dows, s["days"])
+            off = (mins[ok] - s["start"] + 720) % 1440 - 720
+            keep = (off >= edges[0]) & (off < edges[-1])
+            h += np.histogram(off[keep], edges, weights=ns[ok][keep])[0]
+        meta_[r.bf] = (r.cx, r.cy, s["start"], frozenset(s["days"]))
+        if h.sum() >= min_own:
+            own[r.bf] = h
+    out = {bf: dict(h=[int(x) for x in h], n=int(h.sum()), est=0) for bf, h in own.items()}
+    have = list(own)
+    if have:
+        tree = cKDTree(np.array([meta_[bf][:2] for bf in have]))
+        for bf, (x, y, start, days) in meta_.items():
+            if bf in own:
+                continue
+            idx = tree.query_ball_point([x, y], radius_ft)
+            cands = sorted((np.hypot(meta_[have[i]][0] - x, meta_[have[i]][1] - y), have[i]) for i in idx
+                           if meta_[have[i]][2] == start and meta_[have[i]][3] & days)[:donors]
+            if len(cands) >= 3:
+                h = sum(own[c] for _, c in cands)
+                out[bf] = dict(h=[int(x_) for x_ in h], n=int(h.sum()), est=len(cands))
+    n_est = sum(1 for o in out.values() if o["est"])
+    print(f"  sweeper timing: {len(out) - n_est:,} block sides from own visits, {n_est:,} estimated from neighbors, "
+          f"{len(b) - len(out):,} without")
+    return out
 
 
 def broom_stats(pids, days, sweeps, win):
@@ -594,8 +645,10 @@ def main():
     print("6. website data")
     fines = fine_summary(args.data)
     stats_["fines"] = fines
-    broom_by_bf, side_by_bf, win = write_site(b, sched, load_sweeps(args.data), args.out, start, end, susp, stats_, pids=bf_pids,
-               upcoming={d: n for d, n in official.items() if d >= (pd.Timestamp.today() - pd.Timedelta(days=2)).strftime("%Y-%m-%d")})
+    timing = sweep_timing(args.data, b, sched, bf_pids)
+    broom_by_bf, side_by_bf, win = write_site(timing=timing, b=b, sched=sched, sweeps=load_sweeps(args.data), outdir=args.out,
+                                              start=start, end=end, susp=susp, stats_=stats_, pids=bf_pids,
+                                              upcoming=_upcoming(official))
     b["side_label"] = b.bf.map(side_by_bf)
     tv = trivia(t, mt, b, start, end, fines, win, broom_by_bf)
     with open(os.path.join(args.out, "trivia.json"), "w", encoding="utf-8") as f:
@@ -666,6 +719,12 @@ def trivia(t, mt, b, start, end, fines, win, sweeps_by_bf):
                      since=str(win["first"].date()) if win else None, through=str(win["last"].date()) if win else None),
         late=fines,
     )
+
+
+def _upcoming(official):
+    """Official suspension days from two days ago onward."""
+    since = (pd.Timestamp.today() - pd.Timedelta(days=2)).strftime("%Y-%m-%d")
+    return {d: n for d, n in official.items() if d >= since}
 
 
 def ticket_datasets():

@@ -34,6 +34,10 @@ Adjudication outcomes (`nc67-uf89`) are **not** used: a ticket that was later di
 
 For each block side: distinct days the DSNY broom was logged on the segment(s), on the block's scheduled weekdays, divided by the number of such weekdays in the window, excluding days the brooms didn't run citywide (holidays, snow). The feed only logs real volume from late September 2024, so the window starts at the first day with at least 20% of typical weekday volume. The share is a lower bound if the GPS feed misses some trips.
 
+## When the sweeper passes
+
+SweepNYC visit times (since Sep 26, 2024) are counted in 15-minute slots on the block's own street segment(s), on its scheduled cleaning weekdays, relative to the posted window start (visits more than 30 minutes before or 3 hours after are dropped as belonging to other routes). Block sides with fewer than 10 logged passes pool the histograms of up to 8 block sides within ~800 m that share the same window start and a cleaning weekday (at least 3 needed); the site labels these as estimated. Historical only: no real-time sweeper positions are used.
+
 ## Fines and expected cost
 
 The fine is the most common amount for "NO PARKING-STREET CLEANING" in Open Parking and Camera Violations (`nc67-uf89`) this year ($65 citywide); late penalties of $10–$60 come from the same data. Expected yearly cost on a block side = ticket risk × cleaning windows per year × fine.

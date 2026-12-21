@@ -8,6 +8,7 @@ Pulls, via the Socrata SODA API (set SOCRATA_APP_TOKEN to avoid throttling):
   tickets_FY*.csv  violation code 21 (street cleaning) tickets, one file per fiscal year
   sweeps.csv       DSNY mechanical broom visits: distinct visit days per segment and weekday (c23c-uwsm)
   fines.csv        street cleaning fine and late-penalty amounts, last and current calendar year (nc67-uf89)
+  sweep_times.csv  broom visits per segment, weekday and 15-minute slot of the day
   sweeps_daily.csv citywide broom visits per day (used to spot days the brooms didn't run)
 
 Files are cached; only the current (still growing) fiscal year is re-downloaded
@@ -188,6 +189,12 @@ def main():
                       "SELECT physical_id, date_extract_dow(date_visited) AS dow, "
                       "count(distinct date_trunc_ymd(date_visited)) AS visits, max(date_visited) AS last_visit "
                       "WHERE date_visited IS NOT NULL GROUP BY physical_id, dow ORDER BY physical_id, dow", s), p)
+        save(soql_csv("c23c-uwsm",
+                      "SELECT physical_id, date_extract_dow(date_visited) AS dow, date_extract_hh(date_visited) AS h, "
+                      "floor(date_extract_mm(date_visited) / 15) AS q, count(*) AS n "
+                      "WHERE date_visited >= '2024-09-26' "
+                      "GROUP BY physical_id, dow, h, q ORDER BY physical_id, dow, h, q", s),
+             os.path.join(args.data, "sweep_times.csv"))
         save(soql_csv("c23c-uwsm",
                       "SELECT date_trunc_ymd(date_visited) AS day, count(*) AS visits "
                       "WHERE date_visited IS NOT NULL GROUP BY day ORDER BY day", s),
