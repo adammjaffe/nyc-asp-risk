@@ -68,5 +68,5 @@ header nav a { color: var(--accent); }
 .hnote { font-size: .78rem; color: var(--muted); margin-top: 4px; }
 .calc { font-size: .9rem; margin: 0 0 10px; }
 .calc summary { cursor: pointer; color: var(--muted); }
-.calc ol { margin: 6px 0 4px; padding-left: 1.3em; }
-.calc li { margin-bottom: 4px; }
+.calc p { margin: 6px 0; }
+

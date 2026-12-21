@@ -25,39 +25,44 @@ Adjudication outcomes (`nc67-uf89`) are **not** used: a ticket that was later di
 
 ## How often an agent comes
 
-Code: `pipeline/routes.py`. A *window* is one scheduled, non-suspended cleaning day on one block side, from 30 minutes before the posted start to 30 minutes after the posted end. A *visit* is a window in which an NYPD or DSNY agent was on that block. A *no-ticket visit* is a visit in which no street cleaning ticket was written on that block side. No public record logs no-ticket visits, so they are estimated.
+Code: `pipeline/routes.py`.
 
-| Symbol | Meaning (per block side) |
-|---|---|
-| `n` | windows |
-| `k` | windows with a street cleaning ticket on this block side |
-| `m` | windows in which a rebuilt route crosses this block side, worked out with this block side's own tickets left out |
-| `h` | windows counted in both `k` and `m` |
-| `q` | share of visits that end in a street cleaning ticket |
-| `V` | share of windows with a visit: the number on the site |
+**The question: in how many cleaning windows did a patrol agent visit this block side?**
 
-**Rebuilding routes.** One agent's tickets in one day, for every violation code, are put in the order they were written. NYPD tickets carry the agent's id. DSNY tickets don't, but ticket numbers (without the last digit, a check digit) run in sequence on each handheld, so an unbroken sequence (no jump over 60, no step back in time) is one agent. Between two consecutive stops at most 10 minutes and 2,000 feet apart, at no more than 300 feet a minute, the agent is taken to have used the shortest street path. Every block side on that path whose window was open is crossed. To get `m`, a block side's own tickets are left out and the stops before and after them are joined under the same rule.
+A *window* is one scheduled, non-suspended cleaning day on one block side, from 30 minutes before the posted start to 30 minutes after the posted end. A *visit* is a window in which an NYPD or DSNY agent was on the block. A *no-ticket visit* is a visit in which no street cleaning ticket was written on that block side, probably because no car was breaking the rule.
 
-**Formulas.**
+1. **Start with the minimum.** Every window with a ticket had a visit. Call these the known visits, `K`, out of `N` windows.
+2. **Rebuild agents' routes.** One agent's tickets in one day, for every violation code, are put in the order they were written. NYPD tickets carry the agent's id. DSNY tickets don't, but ticket numbers (without the last digit, a check digit) run in sequence on each handheld, so an unbroken sequence (no jump over 60, no step back in time) is one agent. Between two consecutive stops at most 10 minutes and 2,000 feet apart, at no more than 300 feet a minute, the agent is taken to have used the shortest street path.
+3. **Count the no-ticket visits the routes find.** `U` is the number of windows in which a route goes past the block side and no ticket was written there.
+4. **Test the routes on known visits.** For each known visit, ignore the tickets on that block side and rebuild the route from the agent's other tickets. `F` is the number of known visits where the route still goes past. The share found is
 
-1. `V × q = k / n`. A window has a ticket if an agent comes and the visit ends in a ticket.
-2. `q = h / m`. Among the visits found without using this block side's tickets, `h / m` is the share that had one.
-3. `V = (k / n) ÷ (h / m)`. This is (1) and (2) combined.
-4. `q = (h + 10·q₀) / (m + 10)` is used in place of (2), because `m` is small on many block sides. `q₀` is `h / m` pooled over block sides ticketed about as often (bands of `k / n` with edges at 3, 6, 10, 15, 20, 30 and 45%), times a precinct factor (actual ÷ expected `h` in the precinct, each plus 50). The weight 10 predicted `h` in alternate weeks best among 3 to 50.
-5. **Limited data.** With `k ≤ 5`, `V = Σk·Σm / (Σn·Σh)` summed over all such block sides in the city with a similar `m / n` (bands with edges at 2, 5, 10, 17 and 30%). `m / n` was chosen because it carries over: block sides grouped by `m / n` in one half of the weeks gave nearly the same `V` in each group in the other half. The site shows a "Limited data" notice.
-6. `V` is never below the share of windows in which a ticket of any kind or a route puts an agent on the block side, and never above 100%.
+   `D = F / K` (equation 1)
 
-**Range.** For (4), a 10th to 90th percentile range from the sampling error of `k / n` and `q` combined. For (5), the estimates of the groups on either side.
+5. **Scale up.** If routes find a share `D` of known visits, assume they find the same share of no-ticket visits:
+
+   `no-ticket visits = U / D` (equation 2)
+
+   `V = (K + U / D) / N` (equation 3)
+
+   `V` is the visit rate: the number on the site.
+
+**Steadying a single block side.** `F` and `U` are small on one block side, so 10 route-found windows from similar block sides are added to them. A share `q₀` of the 10 is ticketed: `F' = F + 10·q₀` and `U' = U + 10·(1 − q₀)` (equation 4). `q₀` is `F / (F + U)` pooled over block sides ticketed about as often (bands of `K / N` with edges at 3, 6, 10, 15, 20, 30 and 45%), times a precinct factor (actual ÷ expected `F` in the precinct, each plus 50). The weight 10 predicted `F` in alternate weeks best among 3 to 50. The code computes the same thing as `V = (K / N) ÷ (F' / (F' + U'))`.
+
+**Block sides with few tickets.** With `K ≤ 5`, equation 3 is applied to the summed counts of all such block sides whose routes find a visit about as often (bands of `(F + U) / N` with edges at 2, 5, 10, 17 and 30%), then multiplied by a precinct factor, so the estimate reflects similar block sides nearby. The factor improved predictions for held-out weeks. The site shows a "Limited data" notice.
+
+**Limits on the result.** `V` is never below the share of windows in which a ticket of any kind or a route puts an agent on the block side, and never above 100%.
+
+**Range.** A 10th to 90th percentile range from the sampling error of the counts. For block sides with few tickets, the estimates of the groups on either side.
 
 **Assumptions.**
 
 - Between two close stops, the agent took the shortest path, and being on a street means being able to ticket on it.
-- A visit is as likely to be crossed by a rebuilt route whether or not it ended in a ticket. If routes are easier to rebuild around ticketed visits, `V` is too low; if harder, too high.
+- Routes find a no-ticket visit as often as they find a visit with a ticket. If routes are easier to rebuild around ticketed visits, `V` is too low; if harder, too high.
 - The tickets used to rebuild routes include agents who weren't assigned to street cleaning that day. Leaving out agents with no street cleaning ticket that day changes the citywide figure by about one point.
 
-**Results** (Jul 2024 to Nov 2026). Block sides had a street cleaning ticket in 10.7% of windows, and a ticket or a route puts an agent there in 16.4%. Rebuilt routes detect 20% of ticketed windows, and 31% of the windows they cross had a ticket. The estimated visit rate averages 32% of windows; the median block side is at 29%, and 36% of block sides use the limited-data estimate.
+**Results** (Jul 2024 to Nov 2026). Block sides had a street cleaning ticket in 10.7% of windows, and a ticket or a route puts an agent there in 16.4%. Routes find 20% of known visits (`D`), and 31% of the visits they find had a ticket. The estimated visit rate averages 32% of windows; the median block side is at 30%, and 36% of block sides use the limited-data estimate.
 
-**Checks** (`pipeline/validate.py`). There is no record of no-ticket visits to test against, so these measure stability, not accuracy. Estimating every block side twice, from odd and from even weeks, gives a correlation of 0.87 and a median difference of 5 points; precinct medians differ by 1 point. Changing the 10-minute rule to 5, 15 or 20 minutes moves the citywide average between 32% and 34%.
+**Checks** (`pipeline/validate.py`). There is no record of no-ticket visits to test against, so these measure stability, not accuracy. Estimating every block side twice, from odd and from even weeks, gives a correlation of 0.87 and a median difference of 5 points; precinct medians differ by 1 point. Changing the 10-minute rule to 5, 15 or 20 minutes moves the citywide average between 32% and 35%.
 
 **What this replaced.** Until December 21, 2026 the site used a check on blocks an agent had just walked past, and showed a median of 70%. That check picked blocks where the agent wrote nothing in passing, then read tickets from other times that day as the chance a visit finds a car. That made visits look far more common than the data supports.
 

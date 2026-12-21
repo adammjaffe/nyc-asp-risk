@@ -396,8 +396,6 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
             few=int(r.few), pr=int(r.precinct),
             off=None if pd.isna(r.offset) else int(r.offset),
             oh=r.ohist if isinstance(r.ohist, list) and r.k >= 5 else None,
-            # pieces of the estimate, shown on the site under "How this number was calculated"
-            cx=dict(m=int(r.passed), h=int(r.both), s=int(r.seen), q=None if r.few else round(float(r.q), 3)),
         )
         if sw:
             rec["broom"] = sw
@@ -412,7 +410,7 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
             json.dump(recs, f, separators=(",", ":"))
     meta = dict(built=pd.Timestamp.today().strftime("%Y-%m-%d"), start=str(start.date()), end=str(end.date()),
                 suspended=[d.strftime("%Y-%m-%d") for d in sorted(susp)], tile=TILE, tiles=sorted(tiles),
-                few_ticketed=routes.FEW_TICKETED, pass_bands=routes.PASS_BANDS, stats=stats_,
+                stats=stats_,
                 upcoming_suspensions=upcoming or {}, ticket_datasets=ticket_datasets(), offset_bins=OFF_BINS, broom_through=str(win['last'].date()) if win else None,
                 precinct_risk={str(k): round(float(v), 3) for k, v in b.groupby("precinct").risk.median().items()})
     with open(os.path.join(outdir, "meta.json"), "w", encoding="utf-8") as f:
