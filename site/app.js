@@ -201,6 +201,7 @@ function renderResult(rec) {
     <div>Chance of a ticket if you stay parked through the window:</div>
     <div class="big"><span class="pct" style="color:${riskColor(rec.risk)}">${pct(rec.risk)}</span><span class="words">${oddsWords(rec.risk)}</span></div>
     <div class="range">Likely range ${pct(rec.lo)} to ${pct(rec.hi)}</div>
+    ${calcLine(rec)}
     ${costLine(rec)}
     ${notice}
     <ul class="facts">${facts.map((f) => `<li>${f}</li>`).join("")}</ul>
@@ -228,6 +229,31 @@ function renderResult(rec) {
   };
   showOtherSide(rec);
   highlight(rec);
+}
+
+// step-by-step account of the risk number for one block side
+function calcLine(rec) {
+  const c = rec.cx;
+  if (!c) return "";
+  const catchPct = pct(META.catch || 0.85);
+  const steps = [`Tickets were written here on <strong>${rec.k} of ${rec.n}</strong> cleaning days
+    (${pct(c.r)} after smoothing toward nearby blocks).`];
+  if (c.w != null) {
+    steps.push(`Across the ${ordinal(rec.pr)} Precinct we rebuilt each traffic agent's route from the times and places of their tickets.
+      On blocks an agent walked past during the cleaning window, tickets were about as rare as on other days, so agents come on about
+      <strong>${pct(c.pp)}</strong> of cleaning days on the blocks they cover.`);
+    steps.push(c.e === 0
+      ? `There's no sign an agent has come to this block side (no tickets, no walk-pasts), so we keep the estimate from its own record:
+         about <strong>${pct(c.po)}</strong> of cleaning days.`
+      : `This block side has <strong>${c.e}</strong> day${c.e === 1 ? "" : "s"} with signs an agent came (${rec.k} with a ticket, ${c.wp} walked past without one).
+         So the estimate leans ${pct(c.w)} on the precinct rate and ${pct(1 - c.w)} on what this block's own record suggests (${pct(c.po)}):
+         an agent comes on about <strong>${pct(c.p)}</strong> of cleaning days.`);
+  } else {
+    steps.push(`Allowing for days an agent came but found no illegally parked car, an agent comes on about <strong>${pct(c.p)}</strong> of cleaning days.`);
+  }
+  steps.push(`${pct(c.p)} × ${catchPct} (assumed chance an agent tickets a given illegally parked car) = <strong>${pct(rec.risk)}</strong>.`);
+  return `<details class="calc"><summary>How this number was calculated</summary><ol>${steps.map((x) => `<li>${x}</li>`).join("")}</ol>
+    <p class="small"><a href="https://github.com/adammjaffe/nyc-asp-risk/blob/main/METHODS.md#patrols-pipelinepatrolspy-sitedatapatrolsjson" target="_blank" rel="noopener">Full method</a></p></details>`;
 }
 
 function costLine(rec) {
