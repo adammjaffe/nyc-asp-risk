@@ -37,6 +37,7 @@ CATCH_RATE = 0.85          # chance an agent who patrols the block tickets a giv
 CATCH_RANGE = (0.75, 0.95)
 THIN_WEIGHT = 0.375        # show the "limited data" notice at or above this weight (= 5 or fewer ticketed days)
 DATA_DIR = "data/raw"
+OFF_BINS = list(range(-30, 181, 15))  # minutes relative to the window start, for timing histograms
 TILE = 0.01                # tile size in degrees
 SIGN_SNAP_FT = 60
 
@@ -333,12 +334,15 @@ def model(bfs, sched, matched, start, end, susp, quiet=False):
     agg = per_day.groupby("bf").agg(k=("date", "nunique"), tot=("tix", "sum"))
     mt["offset"] = mt.minute - mt.start
     off = mt.groupby("bf").offset.median()
+    mt["obin"] = pd.cut(mt.offset.clip(OFF_BINS[0], OFF_BINS[-1] - 1), OFF_BINS, right=False, labels=False)
+    oh = mt.groupby(["bf", "obin"]).size().unstack(fill_value=0).reindex(columns=range(len(OFF_BINS) - 1), fill_value=0)
+    ohist = pd.Series({bf: [int(v) for v in row] for bf, row in zip(oh.index, oh.values)}, name="ohist", dtype=object)
     prec = matched.groupby("bf").precinct.agg(lambda x: x.mode().iloc[0] if len(x.mode()) else np.nan)
 
     b = bfs.copy()
     b = b[b.bf.isin(sched.keys())]
     b["n"] = [sum(n_dow[d] for d in sched[x]["days"]) for x in b.bf]
-    b = b.join(agg, on="bf").join(off.rename("offset"), on="bf").join(prec.rename("precinct"), on="bf")
+    b = b.join(agg, on="bf").join(off.rename("offset"), on="bf").join(ohist, on="bf").join(prec.rename("precinct"), on="bf")
     b[["k", "tot"]] = b[["k", "tot"]].fillna(0)
     b = b[b.n > 0].reset_index(drop=True)
 
@@ -456,6 +460,7 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
             risk=round(float(r.risk), 3), lo=round(float(r.risk_lo), 3), hi=round(float(r.risk_hi), 3),
             w=round(float(r.prior_weight), 2), pr=int(r.precinct), prisk=round(float(r.prior_risk), 3),
             off=None if pd.isna(r.offset) else int(r.offset),
+            oh=r.ohist if isinstance(r.ohist, list) and r.k >= 5 else None,
         )
         if sw:
             rec["broom"] = sw
@@ -469,7 +474,7 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
     meta = dict(built=pd.Timestamp.today().strftime("%Y-%m-%d"), start=str(start.date()), end=str(end.date()),
                 suspended=[d.strftime("%Y-%m-%d") for d in sorted(susp)], tile=TILE, tiles=sorted(tiles),
                 catch=CATCH_RATE, catch_range=CATCH_RANGE, thin=THIN_WEIGHT, stats=stats_,
-                upcoming_suspensions=upcoming or {}, ticket_datasets=ticket_datasets(), broom_through=str(win['last'].date()) if win else None,
+                upcoming_suspensions=upcoming or {}, ticket_datasets=ticket_datasets(), offset_bins=OFF_BINS, broom_through=str(win['last'].date()) if win else None,
                 precinct_risk={str(k): round(float(v), 3) for k, v in b.groupby("precinct").risk.median().items()})
     with open(os.path.join(outdir, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=1, ensure_ascii=False)
@@ -629,6 +634,13 @@ def trivia(t, mt, b, start, end, fines, win, sweeps_by_bf):
     top_blocks = [dict(st=r.street, side=r.side_label, hn=f"{r.lo_txt}–{r.hi_txt}" if r.lo_txt else "",
                        boro=boro_names[int(r.boro)], tickets=int(r.tot), days=int(r.k), of=int(r.n),
                        fines=int(r.tot) * fines["fine"]) for r in top.itertuples()]
+    seg = b.groupby("physicalid").agg(street=("street", "first"), boro=("boro", "first"), lo=("lo", "min"), hi=("hi", "max"),
+                                       tickets=("tot", "sum"), days=("k", "sum"), of=("n", "sum"), sides=("bf", "size"))
+    seg = seg.sort_values("tickets", ascending=False).head(15)
+    top_segments = [dict(st=r.street, boro=boro_names[int(r.boro)], sides=int(r.sides),
+                         hn=f"{hn_txt(r.lo, r.boro)}–{hn_txt(r.hi, r.boro)}" if not pd.isna(r.lo) else "",
+                         tickets=int(r.tickets), per_day=round(float(r.tickets) / max(int(r.of), 1), 2),
+                         fines=int(r.tickets) * fines["fine"]) for r in seg.itertuples()]
     st = mt[["bf"]].merge(b[["bf", "street", "boro"]], on="bf").groupby(["street", "boro"]).size().sort_values(ascending=False).head(10)
     top_streets = [dict(st=s_, boro=boro_names[int(bo)], tickets=int(n)) for (s_, bo), n in st.items()]
     off = (mt.minute - mt.start)
@@ -643,7 +655,8 @@ def trivia(t, mt, b, start, end, fines, win, sweeps_by_bf):
         busiest_day=dict(date=str(busiest.date()), tickets=int(by_day.max())),
         median_day=int(by_day[by_day.index.dayofweek < 5].median()),
         by_boro={boro_names[int(k)]: int(v) for k, v in by_boro.items() if 1 <= k <= 5},
-        top_blocks=top_blocks, top_streets=top_streets,
+        top_blocks=top_blocks, top_streets=top_streets, top_segments=top_segments,
+        offset_bins=OFF_BINS, offset_hist=[int(v) for v in np.histogram(off.clip(OFF_BINS[0], OFF_BINS[-1] - 1), OFF_BINS)[0]],
         top_precincts=[dict(precinct=int(k), tickets=int(v)) for k, v in prec.items()],
         minutes_after_start=dict(median=int(off.median()), within15=round(float((off <= 15).mean()), 3),
                                  within30=round(float((off <= 30).mean()), 3)),

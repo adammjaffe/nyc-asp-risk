@@ -30,6 +30,13 @@
   th { color: var(--muted); font-weight: 600; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .tip { position: fixed; pointer-events: none; background: #1d2433; color: #fff; padding: 4px 8px; border-radius: 6px; font-size: .8rem; display: none; z-index: 10; }
+  .hist2 { display: flex; align-items: flex-end; gap: 2px; height: 160px; }
+  .hist2 .hcol { flex: 1; height: 100%; display: flex; align-items: flex-end; border-radius: 2px; }
+  .hist2 .hcol.win { background: #eef2f8; }
+  .hist2 .hbar { width: 100%; background: #2f6fd0; border-radius: 4px 4px 0 0; min-height: 1px; }
+  .hticks2 { display: flex; gap: 2px; font-size: .75rem; color: var(--muted); margin-top: 2px; }
+  .hticks2 span { flex: 1; white-space: nowrap; }
+  .tile a { color: inherit; }
   footer { margin-top: 36px; color: var(--muted); font-size: .85rem; }
 </style>
 </head>
@@ -47,6 +54,11 @@
   <div class="heat" id="heat" role="img" aria-label="Heat map of tickets by weekday and hour"></div>
   <div class="scale">fewer <i id="scalebar"></i> more</div>
 
+  <h2 id="timing">How long after the window opens tickets get written</h2>
+  <p class="lede" id="timinglede">Minutes between the start of the posted cleaning window and the time on the ticket, all block sides. Shaded: the first 90 minutes. 79% of these tickets are on 90-minute windows and 18% on 30-minute windows.</p>
+  <div class="hist2" id="ohist" role="img" aria-label="Histogram of minutes after the window start"></div>
+  <div class="hticks2" id="oticks"></div>
+
   <h2>Tickets by day of the week</h2>
   <div class="bars" id="dow"></div>
 
@@ -56,6 +68,10 @@
   <h2>The most ticketed block sides</h2>
   <p class="lede">Street cleaning tickets written during the posted window, matched to one side of one block.</p>
   <table id="blocks"><thead><tr><th>#</th><th>Block side</th><th class="num">Tickets</th><th class="num">Days ticketed</th><th class="num">Fines</th></tr></thead><tbody></tbody></table>
+
+  <h2>The most ticketed blocks</h2>
+  <p class="lede">Both sides of the street combined, between two cross streets.</p>
+  <table id="segments"><thead><tr><th>#</th><th>Block</th><th class="num">Tickets</th><th class="num">Per cleaning window</th><th class="num">Fines</th></tr></thead><tbody></tbody></table>
 
   <h2>The most ticketed streets</h2>
   <table id="streets"><thead><tr><th>#</th><th>Street</th><th class="num">Tickets</th></tr></thead><tbody></tbody></table>

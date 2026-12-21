@@ -168,8 +168,9 @@ function renderResult(rec) {
   facts.push(`Tickets were written here on <strong>${rec.k}</strong> of ${rec.n} scheduled cleaning days since ${since} (${rec.tix} tickets in all).`);
   if (rec.off != null && rec.k >= 5) {
     const o = rec.off;
-    facts.push(o <= 5 ? "Tickets here are usually written right at the start of the window."
-      : `Tickets here are usually written about ${o} minutes after the window starts.`);
+    facts.push((o <= 5 ? "Tickets here are usually written right at the start of the window."
+      : `Tickets here are usually written about ${o} minutes after the window starts.`) +
+      (rec.oh ? ` <button class="link" type="button" id="ohbtn">See when</button><div id="ohist" hidden></div>` : ""));
   }
   if (rec.broom) {
     const b = rec.broom;
@@ -204,6 +205,13 @@ function renderResult(rec) {
   $("#verify").addEventListener("toggle", (e) => { if (e.target.open && !e.target.dataset.loaded) { e.target.dataset.loaded = 1; loadVerify(rec); } }, { once: false });
   el.hidden = false;
   $("#status").textContent = "";
+  const ohbtn = $("#ohbtn");
+  if (ohbtn) ohbtn.onclick = () => {
+    const box = $("#ohist");
+    box.hidden = !box.hidden;
+    ohbtn.textContent = box.hidden ? "See when" : "Hide";
+    if (!box.innerHTML) box.innerHTML = timingHist(rec);
+  };
   showOtherSide(rec);
   highlight(rec);
 }
@@ -216,6 +224,25 @@ function costLine(rec) {
   const late = f.late_share ? ` About ${Math.round(f.late_share * 100)}% of ${f.year} tickets picked up late fees.` : "";
   return `<div class="cost"><strong>Ticket: $${f.fine}</strong>, up to $${f.fine + f.max_penalty} if paid late.${late}
     If you never moved your car for cleaning here, you'd expect about <strong>$${perYear.toLocaleString()} a year</strong> in tickets.</div>`;
+}
+
+// histogram of when tickets were written on this block side, in clock time
+function timingHist(rec) {
+  const bins = META.offset_bins || [-30, -15, 0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180];
+  const len = (rec.t[1] <= rec.t[0] ? rec.t[1] + 1440 : rec.t[1]) - rec.t[0];
+  // trim empty bins at the ends, but always show the whole window
+  let lo = rec.oh.findIndex((v) => v > 0), hi = rec.oh.length - 1 - [...rec.oh].reverse().findIndex((v) => v > 0);
+  lo = Math.min(lo, bins.indexOf(0)); hi = Math.max(hi, bins.findIndex((b) => b >= len) - 1);
+  hi = Math.min(Math.max(hi, lo), rec.oh.length - 1);
+  const vals = rec.oh.slice(lo, hi + 1), max = Math.max(...vals, 1), total = rec.oh.reduce((a, b) => a + b, 0);
+  const cols = vals.map((v, i) => {
+    const b0 = bins[lo + i], inWin = b0 >= 0 && b0 < len;
+    const label = `${fmtTime(rec.t[0] + b0)}–${fmtTime(rec.t[0] + bins[lo + i + 1])}: ${v} ticket${v === 1 ? "" : "s"}`;
+    return `<div class="hcol${inWin ? " win" : ""}" title="${label}"><div class="hbar" style="height:${(v / max) * 100}%"></div></div>`;
+  }).join("");
+  const ticks = vals.map((_, i) => { const b0 = bins[lo + i]; return `<span>${b0 % 30 === 0 ? fmtTime(rec.t[0] + b0).replace(" AM", "a").replace(" PM", "p") : ""}</span>`; }).join("");
+  return `<div class="hist" role="img" aria-label="Tickets by time written">${cols}</div><div class="hticks">${ticks}</div>
+    <div class="hnote">${total} tickets in 15-minute slots. Shaded: the posted window (${fmtTime(rec.t[0])}–${fmtTime(rec.t[1])}). Hover a bar for the count.</div>`;
 }
 
 // ------------------------------------------------------------------ spot-check panel (live from NYC Open Data)
