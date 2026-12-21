@@ -7,13 +7,10 @@ Steps
   2. ASP schedule per block face from DOT "broom" parking signs (nearest segment + side).
   3. Street-cleaning tickets (code 21) matched to block faces by street code + house number.
   4. Citywide ASP suspension days inferred from days with almost no code-21 tickets.
-  5. Risk model per block face (see METHODS.md):
-       r  = share of scheduled sweep days with >= 1 ticket   (beta-binomial, shrunk to precinct)
-       q  = chance >= 1 car is parked illegally on a day the agent comes (zero-truncated Poisson)
-       p  = r / q  = chance an agent patrols on a given sweep day
-       risk = p   (the chance an agent comes; we assume an agent who comes tickets an illegally parked car)
-  6. Patrols rebuilt from agent ids (patrols.py). Where enough blocks were walked past, p is
-     replaced by the measured precinct patrol rate, blended by each block's evidence of visits.
+  5. Per block face: cleaning windows, and which of them had a ticket.
+  6. Officers' routes rebuilt from all their tickets (routes.py) give the share of windows an officer
+     comes, ticket or not. That share is the risk shown: we assume an officer who comes tickets every
+     car breaking the rule. Block faces with 5 or fewer ticketed windows borrow a group estimate.
   7. Website JSON split into ~1 km tiles.
 """
 import argparse
@@ -28,8 +25,8 @@ from collections import Counter
 import numpy as np
 import pandas as pd
 import patrols
+import routes
 from pyproj import Transformer
-from scipy import stats
 from scipy.spatial import cKDTree
 from shapely import STRtree, wkt
 from shapely.geometry import LineString, Point
@@ -37,7 +34,6 @@ import warnings
 from shapely.ops import linemerge, transform
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
-THIN_WEIGHT = 0.375        # show the "limited data" notice at or above this weight (= 5 or fewer ticketed days)
 DATA_DIR = "data/raw"
 OFF_BINS = list(range(-30, 181, 15))  # minutes relative to the window start, for timing histograms
 TILE = 0.01                # tile size in degrees
@@ -232,9 +228,8 @@ def sign_schedules(signs_path, seg):
 
 # ---------------------------------------------------------------- 3. tickets
 
-def load_tickets(paths):
-    frames = [pd.read_csv(p, dtype=str) for p in sorted(paths)]
-    t = pd.concat(frames, ignore_index=True).drop_duplicates("summons_number")
+def ticket_fields(t):
+    """Add parsed date, minute of day, borough, precinct, house number and street code."""
     t["date"] = pd.to_datetime(t.issue_date.str[:10], errors="coerce")
     tm = t.violation_time.str.extract(r"^(\d\d)(\d\d)([AP])")
     h = pd.to_numeric(tm[0], errors="coerce") % 12 + np.where(tm[2] == "P", 12, 0)
@@ -243,6 +238,12 @@ def load_tickets(paths):
     t["precinct"] = pd.to_numeric(t.violation_precinct, errors="coerce")
     t["hn"] = t.house_number.map(house_num)
     t["b5sc"] = t.boro.astype(str) + t.street_code1.fillna("0").str.zfill(5)
+    return t
+
+
+def load_tickets(paths):
+    frames = [pd.read_csv(p, dtype=str) for p in sorted(paths)]
+    t = ticket_fields(pd.concat(frames, ignore_index=True).drop_duplicates("summons_number"))
     print(f"  {len(t):,} code-21 tickets loaded")
     return t
 
@@ -289,34 +290,6 @@ def suspension_days(t):
 
 # ---------------------------------------------------------------- 5. model
 
-def zt_poisson_lambda(mean):
-    """Solve mean = lam / (1 - exp(-lam)) for lam."""
-    mean = np.asarray(mean, dtype=float)
-    lam = np.maximum(mean - 0.5, 0.05)
-    for _ in range(50):
-        f = lam / (-np.expm1(-lam)) - mean
-        e = np.exp(-lam)
-        df = (1 - e - lam * e) / (1 - e) ** 2
-        lam = np.clip(lam - f / df, 1e-3, 50)
-    return lam
-
-
-def fit_beta(k, n):
-    """Method-of-moments beta prior for rates k/n (blocks with n >= 10)."""
-    ok = n >= 10
-    if ok.sum() < 8:
-        return None
-    r = k[ok] / n[ok]
-    m, v = r.mean(), r.var()
-    m = min(max(m, 1e-3), 0.999)
-    # subtract average binomial noise from observed variance
-    noise = np.mean(m * (1 - m) / n[ok])
-    v = max(v - noise, 1e-4)
-    s = m * (1 - m) / v - 1
-    s = float(np.clip(s, 2, 200))
-    return m * s, (1 - m) * s
-
-
 def model(bfs, sched, matched, start, end, susp, quiet=False):
     dates = pd.date_range(start, end)
     n_dow = Counter(d.dayofweek for d in dates if d not in susp)
@@ -356,73 +329,32 @@ def model(bfs, sched, matched, start, end, susp, quiet=False):
         b.loc[~has, "precinct"] = b.precinct[has].values[j]
     b["precinct"] = b.precinct.fillna(0).astype(int)
 
-    k, n, T = b.k.values, b.n.values.astype(float), b.tot.values
-    alpha = np.zeros(len(b)); beta = np.zeros(len(b)); mbar_g = np.ones(len(b))
-    boro_prior = {bo: fit_beta(k[b.boro.values == bo], n[b.boro.values == bo]) for bo in b.boro.unique()}
-    for p, ix in b.groupby("precinct").groups.items():
-        ix = np.asarray(ix)
-        pr = fit_beta(k[ix], n[ix]) or boro_prior.get(b.boro.values[ix[0]]) or (1, 9)
-        alpha[ix], beta[ix] = pr
-        kk = k[ix].sum()
-        mbar_g[ix] = T[ix].sum() / kk if kk else 1.5
-    r_post = (k + alpha) / (n + alpha + beta)
-    w_prior = (alpha + beta) / (n + alpha + beta)
-    r_lo = stats.beta.ppf(0.1, k + alpha, n - k + beta)
-    r_hi = stats.beta.ppf(0.9, k + alpha, n - k + beta)
-
-    c0 = 3.0
-    mbar = (T + c0 * mbar_g) / (k + c0)
-    lam = zt_poisson_lambda(np.maximum(mbar, 1.0001))
-    q = np.clip(-np.expm1(-lam), 0.3, 1.0)
-    patrol = np.minimum(r_post / q, 1)
-    b["raw_rate"] = np.where(n > 0, k / n, 0)
-    b["r_post"] = r_post
-    b["patrol"] = patrol
-    b["q"] = q
-    b["risk"] = patrol
-    b["risk_lo"] = np.minimum(r_lo / q, 1)
-    b["risk_hi"] = np.minimum(r_hi / q, 1)
-    # share of the estimate that comes from the precinct rather than this block: the larger of the
-    # weight on the precinct's enforcement rate and the weight on its tickets-per-visit average
-    b["prior_weight"] = np.maximum(w_prior, c0 / (k + c0))
-    b["prior_risk"] = np.minimum((alpha / (alpha + beta)) / q, 1)
     if not quiet:
-        print(f"  {len(b):,} block faces modelled; median risk {np.median(b.risk):.0%}; "
-          f"{(b.prior_weight >= THIN_WEIGHT).mean():.0%} flagged as thin data")
+        print(f"  {len(b):,} block faces with a schedule; {b.k.sum() / b.n.sum():.1%} of windows ticketed")
     return b, mt
 
 
-def calibration(bfs, sched, matched, start, end, susp, bins=20):
-    """Fit on the first half of the period, observe the second half, and return a monotone
-    map from predicted to observed share of cleaning days with a ticket.
-
-    Blocks that look extreme in one period tend to be less extreme in the next (and enforcement
-    drifts over time); this corrects for both."""
-    mid = start + (end - start) / 2
-    print("  calibration: fitting on first half")
-    fit, _ = model(bfs, sched, matched, start, mid, susp, quiet=True)
-    test, _ = model(bfs, sched, matched, mid + pd.Timedelta(days=1), end, susp, quiet=True)
-    j = fit[["bf", "r_post"]].merge(test[["bf", "k", "n"]], on="bf")
-    j["obs"] = j.k / j.n
-    j["bin"] = pd.qcut(j.r_post.rank(method="first"), bins, labels=False)
-    c = j.groupby("bin").agg(x=("r_post", "mean"), y=("obs", "mean")).sort_values("x")
-    y = np.maximum.accumulate(c.y.values)          # keep it monotone
-    pts = [(0.0, 0.0)] + list(zip(c.x.values, y)) + [(1.0, max(1.0, y[-1]))]
-    print("  calibration points:", ", ".join(f"{a:.3f}->{b_:.3f}" for a, b_ in pts[1:-1:4]))
-    return pts
-
-
-def apply_calibration(b, pts):
-    xs, ys = np.array([p[0] for p in pts]), np.array([p[1] for p in pts])
-    cal = np.interp(b.r_post.values, xs, ys)
-    ratio = np.where(b.r_post.values > 0, cal / np.maximum(b.r_post.values, 1e-9), 1.0)
-    for col in ["patrol"]:
-        b[col] = np.minimum(b[col].values * ratio, 1)
-    b["risk"] = b.patrol
-    b["risk_lo"] = np.minimum(b.risk_lo.values * ratio, 1)
-    b["risk_hi"] = np.minimum(b.risk_hi.values * ratio, 1)
-    b["prior_risk"] = np.minimum(b.prior_risk.values * ratio, 1)
-    print(f"  calibrated: median risk {b.risk.median():.0%}")
+def add_risk(b, sched, seg, matched, data, start, end, susp, **kw):
+    """Chance an officer comes during a cleaning window, from officers' rebuilt routes."""
+    tickets = [routes.tidy(matched)]
+    other = routes.load_other(data)
+    if other is not None:
+        other = match_tickets(other, seg)
+        tickets.append(other[tickets[0].columns])
+    c = routes.visits(b, sched, seg, pd.concat(tickets, ignore_index=True), start, end, susp, **kw)
+    extra = None
+    if isinstance(c, tuple):
+        c, extra = c
+    v, pooled = routes.visit_rate(c, b.precinct)
+    b["passed"], b["both"], b["seen"] = c.m.values, c.h.values, c.seen.values
+    b["risk"], b["risk_lo"], b["risk_hi"], b["q"], b["few"] = v.v, v.lo, v.hi, v.q, v.few
+    s = c.sum()
+    city = dict(ticketed=round(float(s.k / s.n), 4), seen=round(float(s.seen / s.n), 4), passed=round(float(s.m / s.n), 4),
+                detected=round(float(s.h / s.k), 4), q=round(float(s.h / s.m), 4),
+                visited=round(float(np.average(v.v, weights=c.n)), 4), pooled=[round(float(x), 3) for x in pooled])
+    print("  windows citywide:", city)
+    print(f"  median risk {b.risk.median():.0%}; {b.few.mean():.0%} of block faces use a group estimate")
+    return city, c, extra
 
 
 # ---------------------------------------------------------------- 6. outputs
@@ -461,14 +393,11 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
             days=s["days"], t=[s["start"], s["end"]], mixed=bool(s["mixed"]),
             n=int(r.n), k=int(r.k), tix=int(r.tot),
             risk=round(float(r.risk), 3), lo=round(float(r.risk_lo), 3), hi=round(float(r.risk_hi), 3),
-            w=round(float(r.prior_weight), 2), pr=int(r.precinct), prisk=round(float(r.prior_risk), 3),
+            few=int(r.few), pr=int(r.precinct),
             off=None if pd.isna(r.offset) else int(r.offset),
             oh=r.ohist if isinstance(r.ohist, list) and r.k >= 5 else None,
             # pieces of the estimate, shown on the site under "How this number was calculated"
-            cx=dict(r=round(float(r.r_post), 3), p=round(float(r.patrol), 3),
-                    **(dict(e=int(r.evidence), wp=int(r.walked), w=round(float(r.blend), 2),
-                            pp=round(float(r.prec_patrol), 3), po=round(float(r.patrol_old), 3))
-                       if "blend" in b.columns else {})),
+            cx=dict(m=int(r.passed), h=int(r.both), s=int(r.seen), q=None if r.few else round(float(r.q), 3)),
         )
         if sw:
             rec["broom"] = sw
@@ -483,7 +412,7 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
             json.dump(recs, f, separators=(",", ":"))
     meta = dict(built=pd.Timestamp.today().strftime("%Y-%m-%d"), start=str(start.date()), end=str(end.date()),
                 suspended=[d.strftime("%Y-%m-%d") for d in sorted(susp)], tile=TILE, tiles=sorted(tiles),
-                thin=THIN_WEIGHT, stats=stats_,
+                few_ticketed=routes.FEW_TICKETED, pass_bands=routes.PASS_BANDS, stats=stats_,
                 upcoming_suspensions=upcoming or {}, ticket_datasets=ticket_datasets(), offset_bins=OFF_BINS, broom_through=str(win['last'].date()) if win else None,
                 precinct_risk={str(k): round(float(v), 3) for k, v in b.groupby("precinct").risk.median().items()})
     with open(os.path.join(outdir, "meta.json"), "w", encoding="utf-8") as f:
@@ -603,7 +532,7 @@ def broom_stats(pids, days, sweeps, win):
 
 
 def prepare(data):
-    """Steps 1-4. Returns (bfs, sched, matched, tickets, start, end, susp)."""
+    """Steps 1-4. Returns (seg, bfs, sched, matched, tickets, start, end, susp)."""
     print("1. block faces")
     seg = load_blockfaces(os.path.join(data, "centerline.csv"))
     print("2. sign schedules")
@@ -622,8 +551,7 @@ def prepare(data):
     bfs["cy"] = bfs.geom.map(lambda x: x.centroid.y)
     bfs["lo_txt"] = [hn_txt(v, bo) for v, bo in zip(bfs.lo, bfs.boro)]
     bfs["hi_txt"] = [hn_txt(v, bo) for v, bo in zip(bfs.hi, bfs.boro)]
-    bfs.attrs["pids"] = g.groupby("bf").physicalid.unique().map(list).to_dict()
-    return bfs, sched, matched, t, start, end, susp
+    return seg, bfs, sched, matched, t, start, end, susp
 
 
 def main():
@@ -637,36 +565,21 @@ def main():
     global DATA_DIR
     DATA_DIR = args.data
 
-    bfs, sched, matched, t, start, end, susp = prepare(args.data)
-    # pandas deep-copies .attrs on every column access, so take the big dict out right away
-    bf_pids = bfs.attrs.pop("pids", {})
+    seg, bfs, sched, matched, t, start, end, susp = prepare(args.data)
+    bf_pids = seg.groupby("bf").physicalid.unique().map(list).to_dict()
     official = load_official_calendar()
     susp = susp | {pd.Timestamp(d) for d in official if start <= pd.Timestamp(d) <= end}
     print(f"  {len(susp)} suspension days after adding DOT's official calendar")
-    print("5. model")
-    calib = calibration(bfs, sched, matched, start, end, susp)
+    print("5. ticketed windows")
     b, mt = model(bfs, sched, matched, start, end, susp)
-    apply_calibration(b, calib)
+    print("6. officers' routes")
+    city, _, _ = add_risk(b, sched, seg, matched, args.data, start, end, susp)
     stats_ = dict(tickets=int(len(t)), matched=int(len(matched)), in_window=int(len(mt)),
                   blockfaces=int(len(b)), median_risk=round(float(b.risk.median()), 3),
-                  thin_share=round(float((b.prior_weight >= THIN_WEIGHT).mean()), 3),
-                  calibration=[[round(x, 4), round(y, 4)] for x, y in calib])
+                  few_share=round(float(b.few.mean()), 3), windows=city)
     os.makedirs(os.path.dirname(args.csv) or ".", exist_ok=True)
     b.drop(columns=["geom"]).to_csv(args.csv, index=False)
-    print("6. patrols")
-    x, ps = patrols.summarize(t, start, end)
-    pres = None
-    if x is not None:
-        pres, pdays = patrols.passes(x, mt, b, seg_ranges(bfs), sched) or (None, None)
-        rates = patrols.patrol_rates(pdays, b)
-        if rates:
-            recalibrate(b, *rates)
-            pres["city_patrol_rate"] = round(rates[1], 3)
-            pres["precinct_patrol_rate"] = {str(k): round(v[0], 3) for k, v in rates[0].items()}
-            stats_["median_risk"] = round(float(b.risk.median()), 3)
-            b.drop(columns=["geom"]).to_csv(args.csv, index=False)
-        else:
-            print("  too few walk-past block-days; keeping the zero-truncated Poisson correction")
+    _, ps = patrols.summarize(t, start, end)
     print("7. website data")
     fines = fine_summary(args.data)
     stats_["fines"] = fines
@@ -679,42 +592,7 @@ def main():
     with open(os.path.join(args.out, "trivia.json"), "w", encoding="utf-8") as f:
         json.dump(tv, f, ensure_ascii=False)
     print("  wrote trivia.json")
-    patrols.write(os.path.join(args.out, "patrols.json"), ps, pres)
-
-
-PRESENCE_HALF = 2   # days with evidence an agent came at which a block gets half the precinct rate
-
-
-def recalibrate(b, rates, city, passed_only):
-    """Replace the zero-truncated Poisson detection correction with the walk-past patrol rate.
-
-    A block with evidence that agents come (ticketed days plus walk-past days) gets its
-    precinct's patrol rate; a block with no such evidence keeps the old estimate, which is low
-    when it has no tickets. The blend weight is evidence / (evidence + PRESENCE_HALF)."""
-    pres = b.k.values + b.bf.map(passed_only).fillna(0).values
-    w = pres / (pres + PRESENCE_HALF)
-    pr = b.precinct.values
-    P = np.array([rates.get(int(x), (city, city, city))[0] for x in pr])
-    P_lo = np.array([rates.get(int(x), (city, city, city))[1] for x in pr])
-    P_hi = np.array([rates.get(int(x), (city, city, city))[2] for x in pr])
-    old, old_lo, old_hi = b.patrol.values, b.risk_lo.values, b.risk_hi.values
-    b["patrol_old"] = old
-    b["evidence"] = pres
-    b["walked"] = pres - b.k.values
-    b["blend"] = w
-    b["prec_patrol"] = P
-    b["patrol"] = w * P + (1 - w) * old
-    b["risk"] = b.patrol
-    b["risk_lo"] = w * P_lo + (1 - w) * old_lo
-    b["risk_hi"] = np.minimum(w * P_hi + (1 - w) * old_hi, 1)
-    b["prior_risk"] = P
-    print(f"  recalibrated with walk-past patrol rates (city {city:.2f}); median risk "
-          f"{np.median(old):.0%} -> {b.risk.median():.0%}")
-
-
-def seg_ranges(bfs):
-    """Block-face house ranges by street code, for the patrol pass check."""
-    return bfs[["b5sc", "bf", "lo", "hi"]]
+    patrols.write(os.path.join(args.out, "patrols.json"), ps)
 
 
 def fine_summary(data):
