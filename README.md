@@ -11,7 +11,10 @@ pipeline/fetch.py     download raw data from NYC Open Data (Socrata API)
 pipeline/build.py     block sides, sign schedules, ticket matching, model, site JSON
 pipeline/validate.py  out-of-time check of the model
 pipeline/holidays.py  DOT's ASP holiday calendar -> pipeline/asp_suspensions.json (needs pdftotext)
+pipeline/streets.py   driving graph (one-way directions, block sides) for the best-spot finder
 site/                 the website (vanilla JS + Leaflet); site/data/ is generated
+                      spot.html + rank.js + route.js: best-spot finder and survey drive
+tests/                node tests/rank.test.js && node tests/route.test.js
 .github/workflows/    monthly rebuild and deploy to GitHub Pages
 ```
 
@@ -21,6 +24,7 @@ site/                 the website (vanilla JS + Leaflet); site/data/ is generate
 pip install -r requirements.txt
 python pipeline/fetch.py --data data/raw      # ~5 min, ~350 MB
 python pipeline/build.py --data data/raw      # ~3 min, writes site/data/
+python pipeline/streets.py --data data/raw    # ~15 s, writes site/data/roads/
 cd site && python -m http.server 8000         # open http://localhost:8000
 ```
 

@@ -73,6 +73,14 @@ No NYC dataset logs where parking enforcement patrols go (checked the Open Data 
 - SweepNYC broom visits (`c23c-uwsm`) carry the time of the visit, but the published table is batched: on 2026-12-21 it ran only to 2026-10-31. DSNY's live SweepNYC map says it is not active, and no public GPS feed exists.
 - No public real-time ticket or sweeper feed exists, so "ticket on your block" or "sweeper approaching" alerts can't be built from public data today.
 
+## Best-spot finder (spot.html)
+
+- **Candidates:** every block side with a street cleaning schedule whose map line is within the chosen walk of the destination (80 m per minute of walking).
+- **Time free:** minutes until the next cleaning window that will actually be enforced, skipping DOT calendar holidays and suspensions (`rank.js`). A block side whose window is on now is excluded.
+- **Ranking:** everything is in minutes of the driver's time. Score = days free × (minutes one day is worth) − 2 × one-way walking minutes. The default is 30 minutes per day: one more day without moving the car is worth a 15-minute walk each way (to the destination now, back to the car when you move it). Time to park is the same wherever you park, so it drops out. A slider sets the minutes per day (0 = closest spot wins, 120 = time free dominates). If the driver says when they'll next move, every block side free until then ranks first, closest first.
+- **Drive:** the street centerline's `trafdir` gives one-way direction (`pipeline/streets.py`). On a one-way street a pass surveys both sides; on a two-way street only the side on the driver's right, since cars park with traffic. The drive visits the top 8 block sides in an order found by nearest-next then 2-opt and single moves, counting block sides passed on the way, and ends back at the destination. Search runs over (street segment, direction) so U-turns (600 m penalty) and left turns (25 m) are priced. Turn restrictions aren't in the City's data.
+- **Not known:** which spaces are free right now (no public curb-occupancy data), and block sides without cleaning signs on file.
+
 ## Known limits
 
 - The 85% catch rate is an assumption. The walk-past check measures patrol frequency, but it can't separate how many cars are parked illegally from how many an agent lets go.

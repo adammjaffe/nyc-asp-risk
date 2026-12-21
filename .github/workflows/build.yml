@@ -45,6 +45,8 @@ jobs:
         run: python pipeline/fetch.py --data data/raw
       - name: Build block faces, model and site data
         run: python pipeline/build.py --data data/raw --out site/data --csv data/blockfaces.csv
+      - name: Build the street graph for the best-spot finder
+        run: python pipeline/streets.py --data data/raw --out site/data
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
