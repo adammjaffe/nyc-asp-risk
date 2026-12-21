@@ -32,13 +32,23 @@
     <div id="status" role="status" aria-live="polite"></div>
     <div id="result" hidden></div>
 
-    <details class="about">
+    <details class="about" id="about">
       <summary>How this works</summary>
       <p>Schedules come from NYC DOT's inventory of street cleaning signs. Ticket odds come from every street cleaning ticket (violation code 21) the City has published for the period shown, matched to each side of each block.</p>
       <p>For each block side we count how many scheduled cleaning days had at least one ticket, correct for days an agent came but nobody was parked illegally, and assume an agent who comes tickets a given illegally parked car 85% of the time (we show a range of 75–95%).</p>
       <p>Where a block has little data, the estimate is pulled toward the average for nearby blocks in the same police precinct, and we say so on the result.</p>
       <p>Estimates, not advice. Always follow the posted signs and check whether <a href="https://www.nyc.gov/html/dot/html/motorist/alternate-side-parking.shtml" target="_blank" rel="noopener">alternate side parking is suspended</a> today. Not affiliated with the City of New York. <a href="https://github.com/adammjaffe/nyc-asp-risk/blob/main/METHODS.md" target="_blank" rel="noopener">Full method</a>.</p>
       <p><strong>Blocks with no color</strong> have no street cleaning signs in DOT's sign inventory. Usually that means there's no alternate side parking there (many commercial streets, no-parking zones, some residential blocks). It can also mean a sign is missing from the City's data. Click a spot on the map or search the address: if no schedule is found, check the posted signs.</p>
+      <p><strong>Data sources</strong> (all public; open any result's "Check the source data" panel to see the raw rows behind it):</p>
+      <ul class="sources">
+        <li><a href="https://data.cityofnewyork.us/d/nfid-uabd" target="_blank" rel="noopener">Parking Regulation Locations and Signs</a> (DOT): street cleaning schedules</li>
+        <li><a href="https://data.cityofnewyork.us/d/pvqr-7yc4" target="_blank" rel="noopener">Parking Violations Issued</a> (Finance), one dataset per fiscal year: tickets (<a href="https://data.cityofnewyork.us/d/9mwx-gamw" target="_blank" rel="noopener">FY2026</a>, <a href="https://data.cityofnewyork.us/d/m5vz-tzqv" target="_blank" rel="noopener">FY2025</a>)</li>
+        <li><a href="https://data.cityofnewyork.us/d/nc67-uf89" target="_blank" rel="noopener">Open Parking and Camera Violations</a>: fine and late-fee amounts</li>
+        <li><a href="https://data.cityofnewyork.us/d/c23c-uwsm" target="_blank" rel="noopener">SweepNYC Street Cleaning</a> (Sanitation): sweeper visits</li>
+        <li><a href="https://data.cityofnewyork.us/d/inkn-q76z" target="_blank" rel="noopener">Street Centerline (CSCL)</a> (Planning): blocks, house numbers, map lines</li>
+        <li><a href="https://www.nyc.gov/html/dot/html/motorist/alternate-side-parking.shtml" target="_blank" rel="noopener">DOT alternate side parking calendar</a>: holiday suspensions</li>
+        <li><a href="https://geosearch.planninglabs.nyc/" target="_blank" rel="noopener">NYC GeoSearch</a>: address lookup</li>
+      </ul>
       <p id="datainfo"></p>
     </details>
   </section>

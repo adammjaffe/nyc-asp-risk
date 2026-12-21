@@ -48,3 +48,14 @@ button.link { background: none; color: var(--accent); padding: 0; text-decoratio
 .cost { font-size: .93rem; margin: 6px 0 10px; }
 header nav { margin-top: 4px; font-size: .95rem; }
 header nav a { color: var(--accent); }
+.verify { margin-top: 12px; font-size: .88rem; }
+.verify summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.verify h4 { margin: 12px 0 2px; font-size: .92rem; }
+.verify .note { color: var(--muted); margin: 0 0 6px; }
+.verify .src { margin: 4px 0 8px; font-size: .82rem; }
+.vt { border-collapse: collapse; width: 100%; font-size: .8rem; display: block; overflow-x: auto; }
+.vt th, .vt td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.vt th { color: var(--muted); font-weight: 600; }
+.vt tr.mine td { font-weight: 700; }
+.vt td { white-space: normal; }
+.sources li { margin: 3px 0; }

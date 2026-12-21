@@ -199,7 +199,9 @@ function renderResult(rec) {
     ${notice}
     <ul class="facts">${facts.map((f) => `<li>${f}</li>`).join("")}</ul>
     <div class="other" id="otherside"></div>
+    <details class="verify" id="verify"><summary>Check the source data for this block</summary><div id="verifybody">Loading from NYC Open Data…</div></details>
   </div>`;
+  $("#verify").addEventListener("toggle", (e) => { if (e.target.open && !e.target.dataset.loaded) { e.target.dataset.loaded = 1; loadVerify(rec); } }, { once: false });
   el.hidden = false;
   $("#status").textContent = "";
   showOtherSide(rec);
@@ -214,6 +216,106 @@ function costLine(rec) {
   const late = f.late_share ? ` About ${Math.round(f.late_share * 100)}% of ${f.year} tickets picked up late fees.` : "";
   return `<div class="cost"><strong>Ticket: $${f.fine}</strong>, up to $${f.fine + f.max_penalty} if paid late.${late}
     If you never moved your car for cleaning here, you'd expect about <strong>$${perYear.toLocaleString()} a year</strong> in tickets.</div>`;
+}
+
+// ------------------------------------------------------------------ spot-check panel (live from NYC Open Data)
+
+const OD = "https://data.cityofnewyork.us";
+const BORO_PRECINCTS = { 1: [1, 34], 2: [40, 52], 3: [60, 94], 4: [100, 115], 5: [120, 123] };
+const SIDE_LETTER = { north: "N", south: "S", east: "E", west: "W" };
+function odUrl(id, params) { return `${OD}/resource/${id}.json?` + new URLSearchParams(params).toString(); }
+async function odQuery(id, params) {
+  const r = await fetch(odUrl(id, params));
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+function table(head, rows, cls = "") {
+  return `<table class="vt ${cls}"><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map((r) => `<tr${r.cls ? ` class="${r.cls}"` : ""}>${r.cells.map((c) => `<td>${esc(c ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+function srcLinks(id, params, label) {
+  return `<div class="src"><a href="${OD}/d/${id}" target="_blank" rel="noopener">${label} dataset</a> · <a href="${esc(odUrl(id, params))}" target="_blank" rel="noopener">this query as raw data</a></div>`;
+}
+const isoDay = (s) => (s || "").slice(0, 10);
+
+async function loadVerify(rec) {
+  const box = $("#verifybody");
+  const parts = [];
+  box.innerHTML = "Loading from NYC Open Data…";
+
+  // 1. Signs near this block side
+  const [x1, y1, x2, y2] = rec.sb || [];
+  if (rec.sb) {
+    const pad = 60;
+    const params = {
+      $select: "on_street,from_street,to_street,side_of_street,sign_description,order_completed_on_date",
+      $where: `record_type='Current' AND sign_description like '%BROOM%' AND sign_x_coord between ${x1 - pad} and ${x2 + pad} AND sign_y_coord between ${y1 - pad} and ${y2 + pad}`,
+      $limit: 60,
+    };
+    try {
+      const rows = await odQuery("nfid-uabd", params);
+      const letter = SIDE_LETTER[rec.side];
+      const st = normStreet(rec.st);
+      const mine = rows.filter((r) => normStreet(r.on_street) === st);
+      mine.sort((a, b) => (b.side_of_street === letter) - (a.side_of_street === letter));
+      // collapse identical signs (same side, text and block) into one row with a count
+      const grouped = [];
+      for (const r of mine) {
+        const key = [r.side_of_street, r.sign_description, r.from_street, r.to_street].join("|");
+        const g = grouped.find((x) => x.key === key);
+        if (g) g.n++; else grouped.push({ key, n: 1, r });
+      }
+      parts.push(`<h4>Street cleaning signs on ${esc(titleCase(rec.st))} here (${mine.length})</h4>
+        <p class="note">From DOT's sign inventory. Rows on the ${rec.side} side (${letter}) are bold; that's the side shown above.</p>` +
+        (mine.length ? table(["Side", "Signs", "Sign text", "Between", "Installed"], grouped.map(({ r, n }) => ({
+          cls: r.side_of_street === letter ? "mine" : "",
+          cells: [r.side_of_street, `×${n}`, r.sign_description.replace(/\(SUPERSEDES.*$/, "").replace(/\(SANITATION BROOM SYMBOL\)\s*/, ""),
+            `${titleCase(r.from_street || "")} – ${titleCase(r.to_street || "")}`, isoDay(r.order_completed_on_date)],
+        }))) : "<p>No matching signs returned.</p>") + srcLinks("nfid-uabd", params, "Parking Regulation Locations and Signs"));
+    } catch (e) { parts.push(`<p>Couldn't load signs (${esc(e.message)}).</p>`); }
+  }
+  box.innerHTML = parts.join("") + "<p>Loading tickets…</p>";
+
+  // 2. Street cleaning tickets on this block side (latest two fiscal years)
+  const ds = Object.entries(META.ticket_datasets || {}).sort().slice(-2).reverse();
+  const [plo, phi] = BORO_PRECINCTS[rec.b] || [0, 200];
+  const tix = [];
+  let shownParams = null, shownId = null;
+  for (const [fy, id] of ds) {
+    const params = {
+      $select: "summons_number,issue_date,violation_time,house_number,street_name,violation_precinct",
+      $where: `violation_code=21 AND street_code1=${+rec.sc.slice(1)} AND violation_precinct between ${plo} and ${phi}`,
+      $order: "issue_date DESC", $limit: 5000,
+    };
+    if (!shownParams) { shownParams = params; shownId = id; }
+    try {
+      const rows = await odQuery(id, params);
+      for (const r of rows) {
+        const hn = houseNum(r.house_number);
+        if (hn == null || !rec.h || hn % 2 !== rec.h[0] % 2 || hn < rec.h[0] || hn > rec.h[1]) continue;
+        tix.push({ ...r, fy });
+      }
+    } catch (e) { parts.push(`<p>Couldn't load FY${fy} tickets (${esc(e.message)}).</p>`); }
+  }
+  tix.sort((a, b) => (b.issue_date + b.violation_time).localeCompare(a.issue_date + a.violation_time));
+  const fys = ds.map(([fy]) => fy).sort().join("–");
+  parts.push(`<h4>Street cleaning tickets on this block side, FY${fys} (${tix.length.toLocaleString()})</h4>
+    <p class="note">Code 21 tickets with this street and a house number from ${esc(rec.hn ? rec.hn.join("–") : "?")} on the same side. Newest 25 shown. The City's fiscal year starts July 1.</p>` +
+    (tix.length ? table(["Date", "Time", "House #", "Street as written", "Summons #"], tix.slice(0, 25).map((r) => ({
+      cells: [isoDay(r.issue_date), (r.violation_time || "").replace(/^(\d\d)(\d\d)([AP])$/, "$1:$2 $3M"), r.house_number, r.street_name, r.summons_number],
+    }))) : "<p>No tickets found.</p>") + (shownId ? srcLinks(shownId, shownParams, `Parking Violations Issued FY${ds[0][0]}`) : ""));
+  box.innerHTML = parts.join("") + "<p>Loading sweeper visits…</p>";
+
+  // 3. Sweeper visits on this street segment
+  const sp = { $select: "date_visited", $where: `physical_id='${rec.pid}'`, $order: "date_visited DESC", $limit: 15 };
+  try {
+    const rows = await odQuery("c23c-uwsm", sp);
+    parts.push(`<h4>Latest sweeper visits on this street segment</h4>
+      <p class="note">DSNY's SweepNYC log for this segment (both sides of the street). Newest 15 shown.</p>` +
+      (rows.length ? table(["Date", "Time"], rows.map((r) => ({ cells: [isoDay(r.date_visited), (r.date_visited || "").slice(11, 16)] }))) : "<p>No visits logged.</p>") +
+      srcLinks("c23c-uwsm", sp, "SweepNYC Street Cleaning"));
+  } catch (e) { parts.push(`<p>Couldn't load sweeper visits (${esc(e.message)}).</p>`); }
+  box.innerHTML = parts.join("");
 }
 
 async function showOtherSide(rec) {
@@ -365,6 +467,7 @@ $("#gps").addEventListener("click", () => {
 
 // ------------------------------------------------------------------ init
 
+if (location.hash === "#about") $("#about").open = true;
 fetch("data/meta.json").then((r) => r.json()).then((m) => {
   META = m;
   META.tiles_set = new Set(m.tiles);

@@ -16,6 +16,7 @@ unless --refresh is given.
 import argparse
 import datetime as dt
 import io
+import json
 import os
 import re
 import sys
@@ -165,6 +166,15 @@ def main():
                 continue
             print(f"tickets FY{fy} ({ds})")
             save(fetch_tickets(ds, fy, s), p)
+    # record which dataset holds each fiscal year (the website links to them for spot checks)
+    ids = {}
+    for fy in range(fy_now - YEARS_OF_HISTORY + 1, fy_now + 1):
+        try:
+            ids[str(fy)] = ticket_dataset(fy, s)
+        except requests.RequestException:
+            ids[str(fy)] = TICKET_DATASETS.get(fy)
+    with open(os.path.join(args.data, "ticket_datasets.json"), "w") as f:
+        json.dump({k: v for k, v in ids.items() if v}, f)
     # drop fiscal years that have aged out of the window
     for f in os.listdir(args.data):
         m = re.fullmatch(r"tickets_FY(\d{4})\.csv", f)

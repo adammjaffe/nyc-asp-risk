@@ -36,6 +36,7 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 CATCH_RATE = 0.85          # chance an agent who patrols the block tickets a given illegally parked car
 CATCH_RANGE = (0.75, 0.95)
 THIN_WEIGHT = 0.375        # show the "limited data" notice at or above this weight (= 5 or fewer ticketed days)
+DATA_DIR = "data/raw"
 TILE = 0.01                # tile size in degrees
 SIGN_SNAP_FT = 60
 
@@ -447,7 +448,8 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
         rec = dict(
             id=r.bf, st=r.street, b=int(r.boro), side=compass(nx, ny),
             hn=[r.lo_txt, r.hi_txt] if r.lo_txt else None,
-            h=[int(r.lo), int(r.hi)] if r.lo_txt else None, pid=str(r.physicalid),
+            h=[int(r.lo), int(r.hi)] if r.lo_txt else None, pid=str(r.physicalid), sc=str(r.b5sc),
+            sb=[int(v) for v in g.bounds],
             g=coords,
             days=s["days"], t=[s["start"], s["end"]], mixed=bool(s["mixed"]),
             n=int(r.n), k=int(r.k), tix=int(r.tot),
@@ -467,7 +469,7 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
     meta = dict(built=pd.Timestamp.today().strftime("%Y-%m-%d"), start=str(start.date()), end=str(end.date()),
                 suspended=[d.strftime("%Y-%m-%d") for d in sorted(susp)], tile=TILE, tiles=sorted(tiles),
                 catch=CATCH_RATE, catch_range=CATCH_RANGE, thin=THIN_WEIGHT, stats=stats_,
-                upcoming_suspensions=upcoming or {}, broom_through=str(win['last'].date()) if win else None,
+                upcoming_suspensions=upcoming or {}, ticket_datasets=ticket_datasets(), broom_through=str(win['last'].date()) if win else None,
                 precinct_risk={str(k): round(float(v), 3) for k, v in b.groupby("precinct").risk.median().items()})
     with open(os.path.join(outdir, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=1, ensure_ascii=False)
@@ -566,6 +568,8 @@ def main():
     ap.add_argument("--out", default="site/data")
     ap.add_argument("--csv", default="data/blockfaces.csv")
     args, _ = ap.parse_known_args()
+    global DATA_DIR
+    DATA_DIR = args.data
 
     bfs, sched, matched, t, start, end, susp = prepare(args.data)
     bf_pids = bfs.attrs.get("pids", {})
@@ -649,6 +653,11 @@ def trivia(t, mt, b, start, end, fines, win, sweeps_by_bf):
                      since=str(win["first"].date()) if win else None, through=str(win["last"].date()) if win else None),
         late=fines,
     )
+
+
+def ticket_datasets():
+    p = os.path.join(DATA_DIR, "ticket_datasets.json")
+    return json.load(open(p)) if os.path.exists(p) else {}
 
 
 def load_official_calendar():
