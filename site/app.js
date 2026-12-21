@@ -253,7 +253,8 @@ const legend = L.control({ position: "bottomright" });
 legend.onAdd = () => {
   const d = L.DomUtil.create("div", "legend");
   d.innerHTML = "<strong>Ticket risk</strong><br>" + [[0.05, "under 10%"], [0.2, "10–25%"], [0.4, "25–50%"], [0.6, "50–75%"], [0.9, "over 75%"]]
-    .map(([r, t]) => `<i style="background:${riskColor(r)}"></i>${t}`).join("<br>") + "<br><small>Zoom in to see blocks</small>";
+    .map(([r, t]) => `<i style="background:${riskColor(r)}"></i>${t}`).join("<br>") +
+    '<br><i style="background:#c9ced6"></i>no color: no cleaning signs on file<br><small>Zoom in to see blocks</small>';
   return d;
 };
 legend.addTo(map);
