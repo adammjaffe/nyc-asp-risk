@@ -5,7 +5,8 @@ Usage:  python pipeline/fetch.py [--data DIR] [--refresh]
 Pulls, via the Socrata SODA API (set SOCRATA_APP_TOKEN to avoid throttling):
   centerline.csv   street centerline segments with house ranges + geometry (inkn-q76z)
   signs.csv        current "SANITATION BROOM SYMBOL" parking signs (nfid-uabd)
-  tickets_FY*.csv  violation code 21 (street cleaning) tickets, one file per fiscal year
+  tickets_FY*.csv  violation code 21 (street cleaning) tickets, one file per fiscal year,
+                   with the issuing agency and agent / unit ids used to rebuild patrols
   sweeps.csv       DSNY mechanical broom visits: distinct visit days per segment and weekday (c23c-uwsm)
   fines.csv        street cleaning fine and late-penalty amounts, last and current calendar year (nc67-uf89)
   sweeps_daily.csv citywide broom visits per day (used to spot days the brooms didn't run)
@@ -37,7 +38,8 @@ TICKET_DATASETS = {
 YEARS_OF_HISTORY = 3
 
 TICKET_COLS = ("summons_number,issue_date,violation_time,violation_county,"
-               "violation_precinct,street_code1,house_number,street_name")
+               "violation_precinct,street_code1,house_number,street_name,"
+               "issuing_agency,issuer_code,issuer_command,issuer_squad")
 CENTERLINE_COLS = ("the_geom,physicalid,b5sc,full_street_name,boroughcode,"
                    "l_low_hn,l_high_hn,r_low_hn,r_high_hn,"
                    "l_blockfaceid,r_blockfaceid,lsubsect,rsubsect,trafdir")
@@ -125,6 +127,13 @@ def save(df, path):
     os.replace(tmp, path)
 
 
+def has_columns(path, cols):
+    """True if a cached CSV already has every column in a comma-separated list."""
+    with open(path) as f:
+        header = f.readline().strip().replace('"', "").split(",")
+    return set(cols.split(",")) <= set(header)
+
+
 def current_fiscal_year(today=None):
     today = today or dt.date.today()
     return today.year + 1 if today.month >= 7 else today.year
@@ -140,9 +149,10 @@ def main():
     check_token(s)
     fy_now = current_fiscal_year()
 
-    def need(name, always=False):
+    def need(name, always=False, cols=None):
         p = os.path.join(args.data, name)
-        return p, (args.refresh or always or not os.path.exists(p))
+        stale = cols is not None and os.path.exists(p) and not has_columns(p, cols)
+        return p, (args.refresh or always or stale or not os.path.exists(p))
 
     p, go = need("centerline.csv")
     if go:
@@ -158,7 +168,7 @@ def main():
                       f"AND sign_description like '%BROOM%' ORDER BY order_number, sign_code", s), p)
 
     for fy in range(fy_now - YEARS_OF_HISTORY + 1, fy_now + 1):
-        p, go = need(f"tickets_FY{fy}.csv", always=(fy >= fy_now))
+        p, go = need(f"tickets_FY{fy}.csv", always=(fy >= fy_now), cols=TICKET_COLS)
         if go:
             ds = ticket_dataset(fy, s)
             if not ds:

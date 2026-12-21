@@ -24,6 +24,7 @@ from collections import Counter
 
 import numpy as np
 import pandas as pd
+import patrols
 from pyproj import Transformer
 from scipy import stats
 from scipy.spatial import cKDTree
@@ -372,6 +373,7 @@ def model(bfs, sched, matched, start, end, susp, quiet=False):
     b["raw_rate"] = np.where(n > 0, k / n, 0)
     b["r_post"] = r_post
     b["patrol"] = patrol
+    b["q"] = q
     b["risk"] = patrol * CATCH_RATE
     b["risk_lo"] = np.minimum(r_lo / q, 1) * CATCH_RANGE[0]
     b["risk_hi"] = np.minimum(r_hi / q, 1) * CATCH_RANGE[1]
@@ -596,6 +598,17 @@ def main():
     with open(os.path.join(args.out, "trivia.json"), "w", encoding="utf-8") as f:
         json.dump(tv, f, ensure_ascii=False)
     print("  wrote trivia.json")
+    print("7. patrols")
+    x, ps = patrols.summarize(t, start, end)
+    pres = None
+    if x is not None:
+        pres, _ = patrols.passes(x, mt, b, seg_ranges(bfs), sched) or (None, None)
+    patrols.write(os.path.join(args.out, "patrols.json"), ps, pres)
+
+
+def seg_ranges(bfs):
+    """Block-face house ranges by street code, for the patrol pass check."""
+    return bfs[["b5sc", "bf", "lo", "hi"]]
 
 
 def fine_summary(data):

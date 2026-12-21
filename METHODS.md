@@ -49,6 +49,20 @@ The fine is the most common amount for "NO PARKING-STREET CLEANING" in Open Park
 
 Before calibration, the top decile predicted 45% and saw 35%; calibration (step 6) corrects this. Shrinkage lowers overall error slightly but does not improve ranking on limited-data blocks, where zero tickets over 100+ cleaning days is itself informative. That is why those blocks carry a notice rather than a confident number.
 
+## Patrols (pipeline/patrols.py, site/data/patrols.json)
+
+No NYC dataset logs where parking enforcement patrols go (checked the Open Data catalog for patrol, traffic enforcement and agent datasets; NYPD Calls for Service and OATH summons data don't cover it). The ticket tables come closest: NYPD traffic agents (about two thirds of street-cleaning tickets) carry a stable agent id, and DSNY enforcement (the other third) carries its district command. Ordering an agent's tickets by time rebuilds the route.
+
+- A run ends after 45 minutes without a ticket. Output: agents and DSNY units out per cleaning day, tickets per agent-day, run length, and per precinct the agents per day, DSNY share and typical first and last ticket times.
+- **Walk-past check.** A block lying between two consecutive tickets by the same agent on the same street, at most one block and 5 minutes apart, during that block's cleaning window, was passed by an agent. On FY2027 data (Jul–Nov 2026, ~6,000 such block-days) only **16%** of those block-days got a ticket, while the model's q (chance a patrolled block has at least one car to ticket) averages **0.70** on the same blocks. Looser rules (up to 6 blocks, 10 minutes) give 20%. So either far fewer patrolled blocks have an illegally parked car than the zero-truncated Poisson implies, or agents skip cars they pass (catch rate below 85%); ticket data can't tell those apart. Either way, agents pass by more often than tickets show. This is reported, not yet used in the risk estimate.
+
+## Data latency
+
+- Parking Violations Issued (block-level, used here) is refreshed monthly. The 2026-12-15 refresh ran through about 2026-11-25, so a ticket appears 3 to 7 weeks after it is written.
+- Open Parking and Camera Violations (`nc67-uf89`) is refreshed daily and is near-complete about 4–5 days after issue, but it has only the precinct, not the street or house number.
+- SweepNYC broom visits (`c23c-uwsm`) carry the time of the visit, but the published table is batched: on 2026-12-21 it ran only to 2026-10-31. DSNY's live SweepNYC map says it is not active, and no public GPS feed exists.
+- No public real-time ticket or sweeper feed exists, so "ticket on your block" or "sweeper approaching" alerts can't be built from public data today.
+
 ## Known limits
 
 - The 85% catch rate is an assumption; ticket data alone can't separate it from how many cars are parked illegally.
