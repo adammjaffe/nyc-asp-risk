@@ -170,8 +170,9 @@ function renderList() {
     state.result.visits = visits;
     const km = (route.metres / 1000).toFixed(1);
     html += `<div class="sum">Drive <strong>${km} km, about ${Math.max(1, Math.round(route.minutes))} min</strong> at a slow 15 mph, passing ${visits.length} of the best block sides on the side you can park on. It ends back at your destination: go round again if nothing was open.</div>`;
-    html += `<div class="drive">${gmapsLink(R)}<button type="button" id="follow">Follow on this map</button></div>`;
-    if (R.handoff) html += `<div class="notice"><strong>Long trip</strong>The map app link gets you there; the drive shown here starts where your route reaches the neighborhood.</div>`;
+    html += `<div class="drive">${exportLinks(R)}<button type="button" id="follow">Follow on this map</button></div>`;
+    html += gusSays(visits, R);
+    if (R.handoff) html += `<div class="notice"><strong>Long trip</strong>The Google Maps link gets you there; the drive shown here starts where your route reaches the neighborhood.</div>`;
     html += `<ol class="spots">${visits.map((c, i) => {
       const s = spotLine(c);
       return `<li class="spot" data-id="${esc(c.rec.id)}"><span class="num" style="background:${freeColor(c)}">${i + 1}</span><div><div class="t">${s.title}</div><div class="d">${s.detail}</div>${c.meets === false ? `<div class="warn">Needs a move before you planned: ${Math.round(c.rec.risk * 100)}% ticket chance if you stay through it.</div>` : ""}</div></li>`;
@@ -191,20 +192,72 @@ function renderList() {
     const c = byId.get(li.dataset.id);
     if (c) map.fitBounds(L.latLngBounds(c.rec.g.map(([x, y]) => [y, x])), { maxZoom: 18, padding: [80, 80] });
   }));
+  const gb = $("#gpx");
+  if (gb) gb.onclick = downloadGpx;
   const fb = $("#follow");
   if (fb) fb.onclick = () => (state.watch == null ? startFollow() : stopFollow());
 }
 
 // Google Maps can't keep to the parking side, so the waypoints sit on the block sides themselves,
-// in drive order. Up to 8 fit in a link.
-function gmapsLink(R) {
-  const pts = (R.visits || []).map((c) => { const [x, y] = mid(c.rec.g); return `${y},${x}`; });
+// in drive order. Up to 8 fit in a link. Apple Maps and Waze links take one stop, so they go to the
+// first block side on the drive; from there, follow the list or this map. GPX has the whole drive.
+function exportLinks(R) {
+  const pts = (R.visits || []).map((c) => { const [x, y] = mid(c.rec.g); return [y, x]; });
   const step = Math.max(1, Math.ceil(pts.length / 8));
-  const wp = pts.filter((_, i) => i % step === 0).slice(0, 8);
+  const wp = pts.filter((_, i) => i % step === 0).slice(0, 8).map(([a, b]) => `${a},${b}`);
   const p = new URLSearchParams({ api: "1", origin: `${R.from[0]},${R.from[1]}`, destination: `${state.dest.ll[0]},${state.dest.ll[1]}`, travelmode: "driving" });
   if (wp.length) p.set("waypoints", wp.join("|"));
-  return `<a href="https://www.google.com/maps/dir/?${p.toString()}" target="_blank" rel="noopener">Open in Google Maps</a>`;
+  const first = pts[0] || state.dest.ll;
+  const apple = new URLSearchParams({ saddr: `${R.from[0]},${R.from[1]}`, daddr: `${first[0]},${first[1]}`, dirflg: "d" });
+  return `<a href="https://www.google.com/maps/dir/?${p.toString()}" target="_blank" rel="noopener" title="Whole drive, stops on each block side">Google Maps</a>
+    <a href="https://maps.apple.com/?${apple.toString()}" target="_blank" rel="noopener" title="Directions to the first block side">Apple Maps</a>
+    <a href="https://www.waze.com/ul?ll=${first[0]},${first[1]}&navigate=yes" target="_blank" rel="noopener" title="Directions to the first block side">Waze</a>
+    <button type="button" id="gpx" title="The whole drive as a GPX file, for OsmAnd, Organic Maps, Gaia and most GPS apps">GPX file</button>`;
 }
+
+// GPX 1.1: the drive as a track, each block side as a numbered waypoint
+function gpxFile(R) {
+  const x = (s) => esc(s);
+  const line = ASPRoute.routeLine(R.g, R.route.steps);
+  const wpts = (R.visits || []).map((c, i) => {
+    const [lon, lat] = mid(c.rec.g);
+    const s = spotLine(c);
+    return `  <wpt lat="${lat}" lon="${lon}"><name>${i + 1}. ${x(titleCase(c.rec.st))}, ${c.rec.side} side</name><desc>${x(s.detail.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim())}</desc></wpt>`;
+  }).join("\n");
+  const trk = line.map(([lon, lat]) => `      <trkpt lat="${lat}" lon="${lon}"/>`).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="nyc-asp-risk spot finder" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>Parking survey drive</name><time>${new Date().toISOString()}</time></metadata>
+${wpts}
+  <trk><name>Parking survey drive</name><trkseg>
+${trk}
+  </trkseg></trk>
+</gpx>
+`;
+}
+function downloadGpx() {
+  tr("spot-gpx");
+  const blob = new Blob([gpxFile(state.result)], { type: "application/gpx+xml" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "parking-drive.gpx";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+// Gus, the site's curbside pigeon (original mascot), with a tip that fits this search
+function gusSays(visits, R) {
+  const best = visits.reduce((a, c) => (c.hours > (a ? a.hours : -1) ? c : a), null);
+  let tip;
+  if (!best) tip = "Slim pickings. Go round once more, the curb turns over fast.";
+  else if (best.free.skipped && best.free.skipped.length) tip = `Holiday bonus: ${titleCase(best.rec.st)} skips a cleaning day, so you're set for ${fmtSpan(best.hours)}.`;
+  else if (best.hours >= 72) tip = `Grab ${titleCase(best.rec.st)} if it's open. ${fmtSpan(best.hours)} without moving? That's the good stuff.`;
+  else if (best.hours < 24) tip = "Nothing long-term out here today. Park, set an alarm, and I'll see you at the meter.";
+  else tip = "Drive slow, look for the gap, and signal early. Somebody always pulls out.";
+  if (R.route && R.route.minutes > 10) tip += " Long loop, so start with number 1.";
+  return `<div class="gus">${GUS_SVG}<div class="bubble"><strong>Gus says:</strong> ${esc(tip)}</div></div>`;
+}
+const GUS_SVG = `<svg class="gussvg" viewBox="0 0 64 64" aria-hidden="true"><use href="#gus"/></svg>`;
 
 // ------------------------------------------------------------------ map
 

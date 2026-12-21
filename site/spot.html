@@ -12,8 +12,26 @@
 <script src="analytics.js"></script>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- Gus, the curbside pigeon: an original mascot for this site -->
+  <symbol id="gus" viewBox="0 0 64 64">
+    <ellipse cx="33" cy="58" rx="16" ry="3" fill="#000" opacity=".12"/>
+    <path d="M20 44 L8 52 L18 50 Z" fill="#6e7787"/>
+    <ellipse cx="30" cy="42" rx="15" ry="12" fill="#9aa3b2"/>
+    <path d="M22 40 q8 10 20 2" fill="none" stroke="#7d8697" stroke-width="2" stroke-linecap="round"/>
+    <path d="M26 33 q6 -4 12 0 v6 q-6 4 -12 0 z" fill="#2fa39a"/>
+    <path d="M27 36 q5 -3 10 0" fill="none" stroke="#8a5cc7" stroke-width="2"/>
+    <circle cx="33" cy="24" r="10" fill="#a9b1bf"/>
+    <path d="M41 25 l7 2 l-7 2 z" fill="#e0a43a"/>
+    <circle cx="36" cy="23" r="2.6" fill="#fff"/><circle cx="36.8" cy="23.2" r="1.4" fill="#1d2433"/>
+    <path d="M22 19 q11 -10 22 -1 l3 1 q-1 3 -6 2 q-9 -3 -19 1 z" fill="#e8702a"/>
+    <circle cx="33" cy="12.5" r="1.6" fill="#c8312b"/>
+    <path d="M28 53 v4 m-2 0 h4 M36 53 v4 m-2 0 h4" stroke="#e0a43a" stroke-width="2" stroke-linecap="round"/>
+    <g transform="translate(45 36)"><path d="M0 18 L5 0 L10 18 Z" fill="#f28c28"/><path d="M2 11 h6 M3.5 6 h3" stroke="#fff" stroke-width="2"/><rect x="-2" y="17" width="14" height="3" rx="1" fill="#d4691c"/></g>
+  </symbol>
+</svg>
 <header>
-  <h1>Where should I park?</h1>
+  <h1 class="gush1"><svg class="gussvg small" viewBox="0 0 64 64" aria-hidden="true"><use href="#gus"/></svg>Where should I park?</h1>
   <p class="sub">The closest block sides where you won't have to move for street cleaning for a long time, and a drive past all of them.
     <a href="./">← Ticket risk for one block</a></p>
 </header>
@@ -67,6 +85,7 @@
       <summary>How this works</summary>
       <p>We look at every block side within your walking distance that has street cleaning signs in the City's sign inventory, and work out when its next cleaning window is, skipping holidays and announced suspensions on DOT's calendar. Spots are ranked by how long you can stay and how far you'd walk. By default one more day without moving the car is worth 30 minutes of walking, counted both ways (to your destination now, and back to the car when you move it); time to park is the same anywhere, so it doesn't change the order. Use the slider to change that trade. If you say when you'll next move the car, every spot that's good until then ranks first, closest first.</p>
       <p>The drive passes each of the best block sides on the side you can park on: on a two-way street that's the side on your right, on a one-way street either side. It ends back at your destination, so if nothing was open you can go round again. Street directions come from the City's street centerline; turn restrictions aren't in that data, so follow the signs.</p>
+      <p>Gus, our curbside pigeon, is the site's own mascot.</p>
       <p>We can't see which spaces are free right now, and block sides with no street cleaning signs on file aren't shown: some of those have no cleaning rules at all (good for parking), others don't allow parking. Always check the posted signs and whether alternate side parking <a href="https://www.nyc.gov/html/dot/html/motorist/alternate-side-parking.shtml" target="_blank" rel="noopener">is suspended</a>. Not affiliated with the City of New York.</p>
     </details>
   </section>
