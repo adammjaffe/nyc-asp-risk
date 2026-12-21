@@ -45,3 +45,6 @@ button.link { background: none; color: var(--accent); padding: 0; text-decoratio
 .legend { background: #fff; padding: 6px 8px; border-radius: 6px; font-size: 12px; line-height: 1.5; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
 .legend i { display: inline-block; width: 18px; height: 4px; margin-right: 6px; vertical-align: middle; }
 .sched .small { font-size: .85rem; margin-top: 4px; }
+.cost { font-size: .93rem; margin: 6px 0 10px; }
+header nav { margin-top: 4px; font-size: .95rem; }
+header nav a { color: var(--accent); }

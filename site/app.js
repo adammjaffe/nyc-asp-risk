@@ -195,6 +195,7 @@ function renderResult(rec) {
     <div>Chance of a ticket if you stay parked through the window:</div>
     <div class="big"><span class="pct" style="color:${riskColor(rec.risk)}">${pct(rec.risk)}</span><span class="words">${oddsWords(rec.risk)}</span></div>
     <div class="range">Likely range ${pct(rec.lo)} to ${pct(rec.hi)}</div>
+    ${costLine(rec)}
     ${notice}
     <ul class="facts">${facts.map((f) => `<li>${f}</li>`).join("")}</ul>
     <div class="other" id="otherside"></div>
@@ -203,6 +204,16 @@ function renderResult(rec) {
   $("#status").textContent = "";
   showOtherSide(rec);
   highlight(rec);
+}
+
+function costLine(rec) {
+  const f = META.stats && META.stats.fines;
+  if (!f) return "";
+  const years = (new Date(META.end) - new Date(META.start)) / (365.25 * 864e5);
+  const perYear = Math.round((rec.risk * (rec.n / years) * f.fine) / 5) * 5;
+  const late = f.late_share ? ` About ${Math.round(f.late_share * 100)}% of ${f.year} tickets picked up late fees.` : "";
+  return `<div class="cost"><strong>Ticket: $${f.fine}</strong>, up to $${f.fine + f.max_penalty} if paid late.${late}
+    If you never moved your car for cleaning here, you'd expect about <strong>$${perYear.toLocaleString()} a year</strong> in tickets.</div>`;
 }
 
 async function showOtherSide(rec) {
@@ -322,6 +333,7 @@ function showSugg() {
 function hideSugg() { $("#sugg").hidden = true; active = -1; }
 function pick(f) {
   hideSugg();
+  track("lookup-address");
   $("#q").value = f.properties.label.replace(/, USA$/, "");
   const [lon, lat] = f.geometry.coordinates;
   lookup(lat, lon, f.properties);
@@ -345,7 +357,7 @@ $("#gps").addEventListener("click", () => {
   if (!navigator.geolocation) { $("#status").textContent = "Your browser doesn't share location."; return; }
   $("#status").textContent = "Getting your location…";
   navigator.geolocation.getCurrentPosition(
-    (p) => lookup(p.coords.latitude, p.coords.longitude, null),
+    (p) => { track("lookup-gps"); lookup(p.coords.latitude, p.coords.longitude, null); },
     () => { $("#status").textContent = "Couldn't get your location. Check that location access is allowed, or type an address."; },
     { enableHighAccuracy: true, timeout: 15000 });
 });

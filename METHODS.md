@@ -34,6 +34,10 @@ Adjudication outcomes (`nc67-uf89`) are **not** used: a ticket that was later di
 
 For each block side: distinct days the DSNY broom was logged on the segment(s), on the block's scheduled weekdays, divided by the number of such weekdays in the window, excluding days the brooms didn't run citywide (holidays, snow). The feed only logs real volume from late September 2024, so the window starts at the first day with at least 20% of typical weekday volume. The share is a lower bound if the GPS feed misses some trips.
 
+## Fines and expected cost
+
+The fine is the most common amount for "NO PARKING-STREET CLEANING" in Open Parking and Camera Violations (`nc67-uf89`) this year ($65 citywide); late penalties of $10–$60 come from the same data. Expected yearly cost on a block side = ticket risk × cleaning windows per year × fine.
+
 ## Validation (fit on Jul 2024–Sep 2025, test on Sep 2025–Nov 2026)
 
 | Predictor of each block side's share of ticketed cleaning days | Rank correlation | Mean abs. error |

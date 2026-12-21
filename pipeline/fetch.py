@@ -7,6 +7,7 @@ Pulls, via the Socrata SODA API (set SOCRATA_APP_TOKEN to avoid throttling):
   signs.csv        current "SANITATION BROOM SYMBOL" parking signs (nfid-uabd)
   tickets_FY*.csv  violation code 21 (street cleaning) tickets, one file per fiscal year
   sweeps.csv       DSNY mechanical broom visits: distinct visit days per segment and weekday (c23c-uwsm)
+  fines.csv        street cleaning fine and late-penalty amounts, last and current calendar year (nc67-uf89)
   sweeps_daily.csv citywide broom visits per day (used to spot days the brooms didn't run)
 
 Files are cached; only the current (still growing) fiscal year is re-downloaded
@@ -181,6 +182,19 @@ def main():
                       "SELECT date_trunc_ymd(date_visited) AS day, count(*) AS visits "
                       "WHERE date_visited IS NOT NULL GROUP BY day ORDER BY day", s),
              os.path.join(args.data, "sweeps_daily.csv"))
+    p, go = need("fines.csv", always=True)
+    if go:
+        print("fines")
+        last_year = dt.date.today().year - (1 if dt.date.today().month > 1 else 2)
+        frames = []
+        for y in (last_year, last_year + 1):
+            df = soql_csv("nc67-uf89",
+                          "SELECT fine_amount, penalty_amount, count(*) AS n "
+                          "WHERE violation='NO PARKING-STREET CLEANING' "
+                          f"AND issue_date like '%/{y}' GROUP BY fine_amount, penalty_amount", s)
+            df["year"] = y
+            frames.append(df)
+        save(pd.concat(frames, ignore_index=True), p)
     print("done")
 
 

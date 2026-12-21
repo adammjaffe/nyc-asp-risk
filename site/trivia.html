@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NYC Street Cleaning Ticket Trivia</title>
+<meta name="description" content="The most ticketed blocks in New York City, the busiest days and hours for street cleaning tickets, and other facts from public city data.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧹</text></svg>">
+<link rel="stylesheet" href="style.css">
+<script src="analytics.js"></script>
+<style>
+  body { background: #fff; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 8px 18px 48px; }
+  h2 { font-size: 1.15rem; margin: 30px 0 6px; }
+  .lede { color: var(--muted); margin: 0 0 12px; font-size: .95rem; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-top: 14px; }
+  .tile { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .tile .n { font-size: 1.7rem; font-weight: 700; line-height: 1.15; }
+  .tile .l { color: var(--muted); font-size: .9rem; }
+  .bars { display: grid; grid-template-columns: max-content 1fr max-content; gap: 6px 10px; align-items: center; font-size: .92rem; }
+  .bar { height: 14px; background: #2f6fd0; border-radius: 0 4px 4px 0; min-width: 2px; }
+  .heat { display: grid; grid-template-columns: 38px repeat(24, minmax(0, 1fr)); gap: 2px; font-size: .72rem; }
+  .heat .c { height: 24px; border-radius: 2px; }
+  .heat .lab { color: var(--muted); display: flex; align-items: center; }
+  .heat .hl { color: var(--muted); white-space: nowrap; overflow: visible; }
+  .scale { display: flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--muted); margin-top: 6px; }
+  .scale i { display: inline-block; width: 120px; height: 10px; border-radius: 2px; }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tip { position: fixed; pointer-events: none; background: #1d2433; color: #fff; padding: 4px 8px; border-radius: 6px; font-size: .8rem; display: none; z-index: 10; }
+  footer { margin-top: 36px; color: var(--muted); font-size: .85rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Street cleaning ticket trivia</h1>
+  <p class="sub"><a href="./">← Check your block</a></p>
+</header>
+<div class="wrap">
+  <p class="lede" id="period"></p>
+  <div class="tiles" id="tiles"></div>
+
+  <h2>When tickets get written</h2>
+  <p class="lede">Tickets by day of week and hour, all boroughs. Darker means more tickets. Hover a square for the count.</p>
+  <div class="heat" id="heat" role="img" aria-label="Heat map of tickets by weekday and hour"></div>
+  <div class="scale">fewer <i id="scalebar"></i> more</div>
+
+  <h2>Tickets by day of the week</h2>
+  <div class="bars" id="dow"></div>
+
+  <h2>Tickets by borough</h2>
+  <div class="bars" id="boro"></div>
+
+  <h2>The most ticketed block sides</h2>
+  <p class="lede">Street cleaning tickets written during the posted window, matched to one side of one block.</p>
+  <table id="blocks"><thead><tr><th>#</th><th>Block side</th><th class="num">Tickets</th><th class="num">Days ticketed</th><th class="num">Fines</th></tr></thead><tbody></tbody></table>
+
+  <h2>The most ticketed streets</h2>
+  <table id="streets"><thead><tr><th>#</th><th>Street</th><th class="num">Tickets</th></tr></thead><tbody></tbody></table>
+
+  <footer>From NYC Open Data: parking violations (code 21, "No parking – street cleaning"), DOT parking signs and DSNY SweepNYC. Fines assume the current street cleaning fine. Not affiliated with the City of New York. <a href="https://github.com/adammjaffe/nyc-asp-risk/blob/main/METHODS.md">Method</a>.</footer>
+</div>
+<div class="tip" id="tip"></div>
+<script src="trivia.js"></script>
+</body>
+</html>

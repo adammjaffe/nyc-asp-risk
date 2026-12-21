@@ -422,6 +422,7 @@ def apply_calibration(b, pts):
 def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None, pids=None):
     sweeps, win = sweeps
     pids = pids or {}
+    broom_by_bf, side_by_bf = {}, {}
     os.makedirs(os.path.join(outdir, "tiles"), exist_ok=True)
     for f in glob.glob(os.path.join(outdir, "tiles", "*.json")):
         os.remove(f)
@@ -456,6 +457,8 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
         )
         if sw:
             rec["broom"] = sw
+        broom_by_bf[r.bf] = sw
+        side_by_bf[r.bf] = rec["side"]
         key = f"{math.floor(mid.x / TILE)}_{math.floor(mid.y / TILE)}"
         tiles.setdefault(key, []).append(rec)
     for key, recs in tiles.items():
@@ -469,6 +472,7 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
     with open(os.path.join(outdir, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=1, ensure_ascii=False)
     print(f"  wrote {len(tiles):,} tiles to {outdir}")
+    return broom_by_bf, side_by_bf, win
 
 
 def load_sweeps(data):
@@ -579,8 +583,72 @@ def main():
     os.makedirs(os.path.dirname(args.csv) or ".", exist_ok=True)
     b.drop(columns=["geom"]).to_csv(args.csv, index=False)
     print("6. website data")
-    write_site(b, sched, load_sweeps(args.data), args.out, start, end, susp, stats_, pids=bf_pids,
+    fines = fine_summary(args.data)
+    stats_["fines"] = fines
+    broom_by_bf, side_by_bf, win = write_site(b, sched, load_sweeps(args.data), args.out, start, end, susp, stats_, pids=bf_pids,
                upcoming={d: n for d, n in official.items() if d >= (pd.Timestamp.today() - pd.Timedelta(days=2)).strftime("%Y-%m-%d")})
+    b["side_label"] = b.bf.map(side_by_bf)
+    tv = trivia(t, mt, b, start, end, fines, win, broom_by_bf)
+    with open(os.path.join(args.out, "trivia.json"), "w", encoding="utf-8") as f:
+        json.dump(tv, f, ensure_ascii=False)
+    print("  wrote trivia.json")
+
+
+def fine_summary(data):
+    """Typical fine, max late penalty, and share of last full year's tickets that picked up a penalty."""
+    p = os.path.join(data, "fines.csv")
+    if not os.path.exists(p):
+        return dict(fine=65, max_penalty=60, late_share=None, year=None)
+    f = pd.read_csv(p)
+    f = f[f.fine_amount.isin([45, 65])]
+    cur = f[f.year == f.year.max()]
+    fine = int(cur.groupby("fine_amount").n.sum().idxmax())
+    full = f[f.year == f.year.min()]
+    late = full[full.penalty_amount > 0].n.sum() / full.n.sum()
+    return dict(fine=fine, max_penalty=int(f.penalty_amount.max()), late_share=round(float(late), 3),
+                year=int(full.year.iloc[0]))
+
+
+def trivia(t, mt, b, start, end, fines, win, sweeps_by_bf):
+    """Fun facts for the trivia page."""
+    tt = t[t.date.between(start, end)].dropna(subset=["minute"]).copy()
+    tt["dow"] = tt.date.dt.dayofweek
+    tt["hour"] = (tt.minute // 60).astype(int) % 24
+    heat = tt.groupby(["dow", "hour"]).size()
+    grid = [[int(heat.get((d, h), 0)) for h in range(24)] for d in range(7)]
+    by_day = tt.groupby(tt.date).size()
+    busiest = by_day.idxmax()
+    boro_names = ["", "Manhattan", "Bronx", "Brooklyn", "Queens", "Staten Island"]
+    by_boro = tt.groupby("boro").size()
+
+    top = b.sort_values("tot", ascending=False).head(15)
+    top_blocks = [dict(st=r.street, side=r.side_label, hn=f"{r.lo_txt}–{r.hi_txt}" if r.lo_txt else "",
+                       boro=boro_names[int(r.boro)], tickets=int(r.tot), days=int(r.k), of=int(r.n),
+                       fines=int(r.tot) * fines["fine"]) for r in top.itertuples()]
+    st = mt[["bf"]].merge(b[["bf", "street", "boro"]], on="bf").groupby(["street", "boro"]).size().sort_values(ascending=False).head(10)
+    top_streets = [dict(st=s_, boro=boro_names[int(bo)], tickets=int(n)) for (s_, bo), n in st.items()]
+    off = (mt.minute - mt.start)
+    off = off[(off >= -30) & (off <= 180)]
+    prec = mt[["bf"]].merge(b[["bf", "precinct"]], on="bf").groupby("precinct").size().sort_values(ascending=False).head(5)
+    swf = [v["f"] for v in sweeps_by_bf.values() if v]
+    years = (end - start).days / 365.25
+    return dict(
+        start=str(start.date()), end=str(end.date()), tickets=int(len(tt)),
+        fines_total=int(len(tt) * fines["fine"]), per_year=int(len(tt) / years),
+        grid=grid, by_dow=[int(sum(r)) for r in grid], by_hour=[int(sum(grid[d][h] for d in range(7))) for h in range(24)],
+        busiest_day=dict(date=str(busiest.date()), tickets=int(by_day.max())),
+        median_day=int(by_day[by_day.index.dayofweek < 5].median()),
+        by_boro={boro_names[int(k)]: int(v) for k, v in by_boro.items() if 1 <= k <= 5},
+        top_blocks=top_blocks, top_streets=top_streets,
+        top_precincts=[dict(precinct=int(k), tickets=int(v)) for k, v in prec.items()],
+        minutes_after_start=dict(median=int(off.median()), within15=round(float((off <= 15).mean()), 3),
+                                 within30=round(float((off <= 30).mean()), 3)),
+        no_ticket_blocks=int((b.k == 0).sum()), blocks=int(len(b)),
+        sweeper=dict(median=round(float(np.median(swf)), 3) if swf else None,
+                     full=round(float(np.mean(np.array(swf) >= 0.99)), 3) if swf else None,
+                     since=str(win["first"].date()) if win else None, through=str(win["last"].date()) if win else None),
+        late=fines,
+    )
 
 
 def load_official_calendar():
