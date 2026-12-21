@@ -638,7 +638,8 @@ def main():
     DATA_DIR = args.data
 
     bfs, sched, matched, t, start, end, susp = prepare(args.data)
-    bf_pids = bfs.attrs.get("pids", {})
+    # pandas deep-copies .attrs on every column access, so take the big dict out right away
+    bf_pids = bfs.attrs.pop("pids", {})
     official = load_official_calendar()
     susp = susp | {pd.Timestamp(d) for d in official if start <= pd.Timestamp(d) <= end}
     print(f"  {len(susp)} suspension days after adding DOT's official calendar")
