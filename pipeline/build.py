@@ -464,7 +464,7 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
     meta = dict(built=pd.Timestamp.today().strftime("%Y-%m-%d"), start=str(start.date()), end=str(end.date()),
                 suspended=[d.strftime("%Y-%m-%d") for d in sorted(susp)], tile=TILE, tiles=sorted(tiles),
                 catch=CATCH_RATE, catch_range=CATCH_RANGE, thin=THIN_WEIGHT, stats=stats_,
-                upcoming_suspensions=upcoming or {},
+                upcoming_suspensions=upcoming or {}, broom_through=str(win['last'].date()) if win else None,
                 precinct_risk={str(k): round(float(v), 3) for k, v in b.groupby("precinct").risk.median().items()})
     with open(os.path.join(outdir, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=1, ensure_ascii=False)

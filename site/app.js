@@ -174,7 +174,7 @@ function renderResult(rec) {
   if (rec.broom) {
     const b = rec.broom;
     facts.push(`The Sanitation street sweeper came on <strong>${b.v}</strong> of ${b.of} scheduled cleaning days since ${fmtDate(b.since)} ` +
-      `(<strong>${pct(b.f)}</strong>)${b.last ? `, most recently ${fmtDate(b.last)}` : ""}.`);
+      `(<strong>${pct(b.f)}</strong>). The City's sweeper data runs through ${fmtDate(META.broom_through)}.`);
   }
   if (rec.mixed) facts.push("Signs on this block side don't all agree. Check the sign nearest your car.");
 
