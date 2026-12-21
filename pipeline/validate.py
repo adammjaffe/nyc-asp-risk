@@ -20,6 +20,7 @@ def main():
     ap.add_argument("--data", default="data/raw")
     args, _ = ap.parse_known_args()
     bfs, sched, matched, t, start, end, susp = build.prepare(args.data)
+    bfs.attrs.pop("pids", None)  # pandas deep-copies .attrs on every column access
     mid = start + (end - start) / 2
     print(f"fit {start.date()}..{mid.date()}  test {mid.date()}..{end.date()}")
     fit, _ = build.model(bfs, sched, matched, start, mid, susp)
