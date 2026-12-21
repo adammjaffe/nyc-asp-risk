@@ -49,6 +49,14 @@ The fine is the most common amount for "NO PARKING-STREET CLEANING" in Open Park
 
 Before calibration, the top decile predicted 45% and saw 35%; calibration (step 6) corrects this. Shrinkage lowers overall error slightly but does not improve ranking on limited-data blocks, where zero tickets over 100+ cleaning days is itself informative. That is why those blocks carry a notice rather than a confident number.
 
+## Best-spot finder (spot.html)
+
+- **Candidates:** every block side with a street cleaning schedule whose map line is within the chosen walk of the destination (80 m per minute of walking).
+- **Time free:** minutes until the next cleaning window that will actually be enforced, skipping DOT calendar holidays and suspensions (`rank.js`). A block side whose window is on now is excluded.
+- **Ranking:** value of time free = 24 × log2(1 + hours/24) (each doubling of days free is worth one more day), minus 3 per minute of walking, so an extra day free is worth about five minutes' walk. If the driver says when they'll next move, every block side free until then ranks first, closest first.
+- **Drive:** the street centerline's `trafdir` gives one-way direction (`pipeline/streets.py`). On a one-way street a pass surveys both sides; on a two-way street only the side on the driver's right, since cars park with traffic. The drive visits the top 8 block sides in an order found by nearest-next then 2-opt and single moves, counting block sides passed on the way, and ends back at the destination. Search runs over (street segment, direction) so U-turns (600 m penalty) and left turns (25 m) are priced. Turn restrictions aren't in the City's data.
+- **Not known:** which spaces are free right now (no public curb-occupancy data), and block sides without cleaning signs on file.
+
 ## Known limits
 
 - The 85% catch rate is an assumption; ticket data alone can't separate it from how many cars are parked illegally.

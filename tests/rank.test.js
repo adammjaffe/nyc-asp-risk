@@ -26,7 +26,17 @@ assert.strictEqual(r[0].rec.id, "mon-thu");
 const f = minutesFree(TUE_FRI, { y: 2027, m: 3, d: 2, min: 540 }, susp);
 assert.strictEqual(f.inWindow, true);
 
-// A closer spot beats a slightly longer one only when the extra time is small.
-r = rankSpots([{ rec: MON_THU, walkMin: 1 }, { rec: TUE_FRI, walkMin: 20 }], monEve, susp);
-assert.strictEqual(r[0].rec.id, "tue-fri");                   // 24 extra hours > 9.5 h of walking penalty
+// An extra day free (Fri vs Thu) is worth a short extra walk, not a long one.
+r = rankSpots([{ rec: MON_THU, walkMin: 1 }, { rec: TUE_FRI, walkMin: 3 }], monEve, susp);
+assert.strictEqual(r[0].rec.id, "tue-fri");
+r = rankSpots([{ rec: MON_THU, walkMin: 1 }, { rec: TUE_FRI, walkMin: 12 }], monEve, susp);
+assert.strictEqual(r[0].rec.id, "mon-thu");
 console.log("rank tests passed");
+
+// needMin: anything long enough beats anything too short, and the closest long-enough spot wins.
+const SAT = { id: "sat", days: [5], t: [480, 540] };                        // Sat 8-9 AM
+r = rankSpots([{ rec: TUE_FRI, walkMin: 1 }, { rec: SAT, walkMin: 6 }, { rec: MON_THU, walkMin: 3 }],
+  plainMon, susp, { needMin: 36 * 60 });                                      // need 36 h from Mon 6 pm
+assert.deepStrictEqual(r.map((x) => x.rec.id), ["mon-thu", "sat", "tue-fri"]);
+assert.strictEqual(r[2].meets, false);
+console.log("needMin tests passed");
