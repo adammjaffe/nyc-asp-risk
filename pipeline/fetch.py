@@ -7,6 +7,9 @@ Pulls, via the Socrata SODA API (set SOCRATA_APP_TOKEN to avoid throttling):
   signs.csv        current "SANITATION BROOM SYMBOL" parking signs (nfid-uabd)
   tickets_FY*.csv  violation code 21 (street cleaning) tickets, one file per fiscal year,
                    with the issuing agency and agent / unit ids used to rebuild patrols
+  other_FY*.npz    NYPD and DSNY officers' tickets for every other violation, which show where an
+                   officer was between street cleaning tickets (about 13M rows, so only the fields
+                   routes.py needs are kept, as numbers)
   sweeps.csv       DSNY mechanical broom visits: distinct visit days per segment and weekday (c23c-uwsm)
   fines.csv        street cleaning fine and late-penalty amounts, last and current calendar year (nc67-uf89)
   sweep_times.csv  broom visits per segment, weekday and 15-minute slot of the day
@@ -23,7 +26,9 @@ import os
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
+import numpy as np
 import pandas as pd
 import requests
 
@@ -122,6 +127,47 @@ def fetch_tickets(dataset, fy, session):
     return pd.concat(frames, ignore_index=True)
 
 
+OTHER_COLS = ("summons_number,issue_date,violation_time,violation_precinct,violation_county,"
+              "street_code1,house_number,issuing_agency,issuer_code,issuer_command")
+# Cleaning windows run from midnight to mid-afternoon, so later tickets can't place an officer in one.
+OTHER_HOURS = ("(violation_time like '%A' OR violation_time like '12%P' OR violation_time like '01%P' "
+               "OR violation_time like '02%P')")
+
+
+def fetch_other_tickets(dataset, fy, session, path):
+    """NYPD (T) and DSNY (S) tickets for every violation except street cleaning, as compact arrays."""
+    from build import ticket_fields
+
+    def half_month(j):      # half months stay under one page, so no unsorted paging
+        i, second = divmod(j, 2)
+        y, m = (fy - 1, 7 + i) if i < 6 else (fy, i - 5)
+        start = dt.date(y, m, 16 if second else 1)
+        if start > dt.date.today():
+            return None
+        nxt = dt.date(y + (m == 12), m % 12 + 1, 1) if second else dt.date(y, m, 16)
+        df = soql_csv(dataset, f"SELECT {OTHER_COLS} WHERE issuing_agency in ('T','S') AND violation_code!=21 "
+                               f"AND {OTHER_HOURS} AND issue_date >= '{start}T00:00:00' "
+                               f"AND issue_date < '{nxt}T00:00:00'", session)
+        df = ticket_fields(df).dropna(subset=["hn", "date", "minute"])
+        num = lambda c: pd.to_numeric(c, errors="coerce").fillna(0).astype(np.int64)
+        return pd.DataFrame(dict(
+            summons=num(df.summons_number), date=df.date.values.astype("datetime64[D]").astype(np.int32),
+            minute=df.minute.astype(np.int16), b5sc=num(df.b5sc).astype(np.int32),
+            hn=df.hn.astype(np.int64), precinct=df.precinct.fillna(0).astype(np.int16),
+            nypd=(df.issuing_agency == "T"), code=num(df.issuer_code),
+            command=df.issuer_command.fillna("").str.strip()))
+
+    with ThreadPoolExecutor(3) as ex:
+        d = pd.concat([x for x in ex.map(half_month, range(24)) if x is not None], ignore_index=True)
+    d = d.drop_duplicates("summons")
+    cmd, names = pd.factorize(d.pop("command"))
+    tmp = path + ".tmp.npz"
+    np.savez_compressed(tmp, command=cmd.astype(np.int32), command_names=np.array(names, dtype=str),
+                        **{c: d[c].values for c in d.columns})
+    os.replace(tmp, path)
+    print(f"  FY{fy}: {len(d):,} other tickets with a time and house number")
+
+
 def save(df, path):
     tmp = path + ".tmp"
     df.to_csv(tmp, index=False)
@@ -177,6 +223,12 @@ def main():
                 continue
             print(f"tickets FY{fy} ({ds})")
             save(fetch_tickets(ds, fy, s), p)
+        p, go = need(f"other_FY{fy}.npz", always=(fy >= fy_now))
+        if go:
+            ds = ticket_dataset(fy, s)
+            if ds:
+                print(f"other tickets FY{fy} ({ds})")
+                fetch_other_tickets(ds, fy, s, p)
     # record which dataset holds each fiscal year (the website links to them for spot checks)
     ids = {}
     for fy in range(fy_now - YEARS_OF_HISTORY + 1, fy_now + 1):
@@ -188,7 +240,7 @@ def main():
         json.dump({k: v for k, v in ids.items() if v}, f)
     # drop fiscal years that have aged out of the window
     for f in os.listdir(args.data):
-        m = re.fullmatch(r"tickets_FY(\d{4})\.csv", f)
+        m = re.fullmatch(r"(?:tickets|other)_FY(\d{4})\.(?:csv|npz)", f)
         if m and int(m.group(1)) <= fy_now - YEARS_OF_HISTORY:
             os.remove(os.path.join(args.data, f))
 

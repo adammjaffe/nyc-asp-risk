@@ -152,7 +152,6 @@ function renderResult(rec) {
   const nx = nextCleaning(rec);
   const window = `${fmtTime(rec.t[0])} to ${fmtTime(rec.t[1])}`;
   const range = rec.hn ? `${rec.hn[0]}–${rec.hn[1]}` : "";
-  const thin = rec.w >= META.thin;
   const since = fmtDate(META.start);
 
   let nextTxt = "";
@@ -185,13 +184,11 @@ function renderResult(rec) {
   if (rec.mixed) facts.push("Signs on this block side don't all agree. Check the sign nearest your car.");
 
   let notice = "";
-  if (thin) {
-    const few = rec.k === 0 ? "No street cleaning tickets have been recorded"
-      : `Tickets were recorded on only ${rec.k} of ${rec.n} cleaning days`;
-    const avg = META.precinct_risk && META.precinct_risk[rec.pr];
+  if (rec.few) {
+    const have = rec.k === 0 ? `No street cleaning ticket was recorded here in ${rec.n} cleaning windows`
+      : `Tickets were recorded in only ${rec.k} of ${rec.n} cleaning windows here`;
     notice = `<div class="notice" role="note"><strong>Limited data for this block</strong>
-      ${few} on this block side, so part of this estimate is borrowed from nearby blocks in the
-      ${ordinal(rec.pr)} Precinct${avg != null ? ` (typical risk there: ${pct(avg)})` : ""}. It could be further off than usual.</div>`;
+      ${have}, too few to work out this block side's own number. The estimate is borrowed from similar block sides, so it could be well off.</div>`;
   }
 
   el.innerHTML = `<div class="card">
@@ -231,28 +228,30 @@ function renderResult(rec) {
   highlight(rec);
 }
 
-// step-by-step account of the risk number for one block side
+// step-by-step account of the risk number for one block side (formulas: METHODS.md)
 function calcLine(rec) {
   const c = rec.cx;
   if (!c) return "";
-  const steps = [`Tickets were written here on <strong>${rec.k} of ${rec.n}</strong> cleaning days
-    (${pct(c.r)} after smoothing toward nearby blocks).`];
-  if (c.w != null) {
-    steps.push(`Across the ${ordinal(rec.pr)} Precinct we rebuilt each traffic agent's route from the times and places of their tickets.
-      On blocks an agent walked past during the cleaning window, tickets were about as rare as on other days, so agents come on about
-      <strong>${pct(c.pp)}</strong> of cleaning days on the blocks they cover.`);
-    steps.push(c.e === 0
-      ? `There's no sign an agent has come to this block side (no tickets, no walk-pasts), so we keep the estimate from its own record:
-         about <strong>${pct(c.po)}</strong> of cleaning days.`
-      : `This block side has <strong>${c.e}</strong> day${c.e === 1 ? "" : "s"} with signs an agent came (${rec.k} with a ticket, ${c.wp} walked past without one).
-         So the estimate leans ${pct(c.w)} on the precinct rate and ${pct(1 - c.w)} on what this block's own record suggests (${pct(c.po)}):
-         an agent comes on about <strong>${pct(c.p)}</strong> of cleaning days.`);
+  const r = rec.k / rec.n, seen = c.s / rec.n, b = (x) => `<strong>${x}</strong>`;
+  const one = (x) => (x > 0 ? (x * 100).toFixed(1) + "%" : "0%");
+  const steps = [`There were ${b(rec.n)} cleaning windows in the data. In ${b(rec.k)} of them someone got a street cleaning ticket here (${one(r)}).
+    That undercounts visits, because an agent can come and write no ticket.`];
+  steps.push(`So we rebuilt agents' routes from all the tickets they wrote, for any violation. Leaving out the tickets on this block side,
+    those routes cross it in ${b(c.m)} windows, and ${b(c.h)} of those had a street cleaning ticket here.`);
+  if (rec.few) {
+    const p = META.pass_bands, i = p.findIndex((x, j) => c.m / rec.n > x && c.m / rec.n <= p[j + 1]);
+    const band = p[i] < 0 ? `at most ${pct(p[1])}` : i === p.length - 2 ? `more than ${pct(p[i])}` : `${pct(p[i])} to ${pct(p[i + 1])}`;
+    steps.push(`With ${META.few_ticketed} or fewer ticketed windows, this block side can't support its own estimate. We use the one for all such block sides
+      in the city that the rebuilt routes cross in ${band} of windows.`);
   } else {
-    steps.push(`Allowing for days an agent came but found no illegally parked car, an agent comes on about <strong>${pct(c.p)}</strong> of cleaning days.`);
+    steps.push(`That puts the share of visits that end in a ticket here at ${b(one(c.q))}, ${c.m < 10
+      ? "taken mostly from similar block sides because the routes rarely cross here" : "after blending in similar block sides to steady it"}.`);
+    steps.push(`Ticketed windows ÷ share of visits that end in a ticket = ${one(r)} ÷ ${one(c.q)} = ${b(pct(Math.abs(r / c.q - rec.risk) < 0.003 ? rec.risk : Math.min(r / c.q, 1)))}${r / c.q > 1 ? " (capped)" : ""}.`);
   }
-  steps.push(`We assume an agent who comes tickets every car parked there during the window, so your chance of a ticket is that same <strong>${pct(rec.risk)}</strong>. If agents sometimes let cars go, the real chance is lower.`);
+  if (rec.risk <= seen + 0.001) steps.push(`A ticket or a route puts an agent here in ${c.s} of ${rec.n} windows, so the estimate can't be lower than ${b(pct(seen))}.`);
+  steps.push(`An agent comes in about ${b(pct(rec.risk))} of windows. We assume an agent who comes tickets every car breaking the rule, so that is your chance of a ticket. If agents let some cars go, the real chance is lower.`);
   return `<details class="calc"><summary>How this number was calculated</summary><ol>${steps.map((x) => `<li>${x}</li>`).join("")}</ol>
-    <p class="small"><a href="https://github.com/adammjaffe/nyc-asp-risk/blob/main/METHODS.md#patrols-pipelinepatrolspy-sitedatapatrolsjson" target="_blank" rel="noopener">Full method</a></p></details>`;
+    <p class="small"><a href="https://github.com/adammjaffe/nyc-asp-risk/blob/main/METHODS.md#how-often-an-agent-comes" target="_blank" rel="noopener">Full method</a></p></details>`;
 }
 
 function costLine(rec) {

@@ -8,8 +8,8 @@ How the site turns public NYC data into a street cleaning schedule and a ticket 
 |---|---|---|
 | Street Centerline (CSCL) | `inkn-q76z` | Block sides (`l_blockfaceid` / `r_blockfaceid`), house number ranges, street codes, geometry |
 | Parking Regulation Locations and Signs | `nfid-uabd` | Current signs with the sanitation broom symbol: days and hours of each cleaning window |
-| Parking Violations Issued, FY2025–FY2027 | `m5vz-tzqv`, `9mwx-gamw`, `pvqr-7yc4` | Violation code 21 (street cleaning) tickets |
-| SweepNYC Street Cleaning | `c23c-uwsm` | Mechanical broom visits per street segment: share of scheduled cleaning days the broom came (shown, not yet used in the model) |
+| Parking Violations Issued, FY2025–FY2027 | `m5vz-tzqv`, `9mwx-gamw`, `pvqr-7yc4` | Violation code 21 (street cleaning) tickets, and NYPD and DSNY tickets for every other violation, which show where an agent was |
+| SweepNYC Street Cleaning | `c23c-uwsm` | Mechanical broom visits per street segment: share of scheduled cleaning days the broom came (shown, not used in the ticket risk) |
 | NYC GeoSearch | (API) | Turning a typed address into a point, in the browser |
 | DOT ASP suspension calendar (PDF, this year and next) | nyc.gov | Upcoming holiday suspensions; also added to the inferred suspension days |
 
@@ -21,15 +21,45 @@ Adjudication outcomes (`nc67-uf89`) are **not** used: a ticket that was later di
 2. **Schedules from signs.** Each broom sign is snapped to the nearest centerline segment within 60 ft whose street name matches the sign's `on_street`. The sign's recorded side of street (N/S/E/W) decides the left or right block face. Sign text is parsed into days and a time window. A block side takes its most common rule; if fewer than 80% of its signs agree, the site says the signs don't all agree.
 3. **Tickets to block sides.** Borough comes from the violation precinct (county codes in the ticket data are unreliable). Street code + borough gives the centerline `b5sc`; the house number (Queens hyphenated numbers handled) and its parity pick the block side. About 85% of code-21 tickets match. Tickets are then kept only if they fall on one of that block side's scheduled days, within 30 minutes of its window.
 4. **Suspension days.** Days with fewer than 15% of the usual citywide code-21 ticket count for that weekday are treated as suspended (holidays, snow). This recovers the official calendar well, including religious holidays.
-5. **Model**, per block side, over non-suspended scheduled days:
-   - `k` = cleaning days with at least one ticket, out of `n` scheduled days.
-   - **Enforcement rate** `r`: beta-binomial, with a prior fitted (method of moments) to block sides in the same police precinct. Posterior mean `(k + α) / (n + α + β)`.
-   - **Detection correction** `q`: a day with an agent but no illegally parked car leaves no ticket. Tickets per ticketed day follow a zero-truncated Poisson; solving its mean for λ gives `q = 1 − e^−λ`, the chance at least one car is parked illegally when an agent comes. The tickets-per-day mean is shrunk toward the precinct's mean with weight 3 days. `q` is floored at 0.3.
-   - **Patrol rate** `p = r / q` (capped at 1).
-   - **Ticket risk** `= p`: the chance an agent comes, which equals the chance a car left there during cleaning gets a ticket if an agent who comes tickets every illegally parked car. We don't assume a catch rate below 100%; nothing in public data measures one. The likely range uses the 10th–90th percentile of `r`.
-6. **Patrol-rate recalibration** (replaces the patrol rate from step 5 when at least 1,000 walk-past block-days exist; see Patrols below). Each precinct gets a measured patrol rate `P`. Each block side blends `P` with its step-5 estimate by its evidence that agents come: `e` = ticketed days + walk-past days without a ticket, weight `e / (e + 2)`. A block side with no tickets and no walk-pasts keeps its low step-5 estimate. Risk `= patrol`. The "Limited data" precinct figure becomes `P`.
-7. **Calibration.** The model is fitted on the first half of the period and compared with what happened in the second half. Block sides that look extreme in one period are less extreme in the next, so the top of the scale is pulled in using that out-of-time comparison (a monotone map in 20 bins). This is applied to the step-5 estimate before step 6.
-8. **Limited data notice.** When a block side has 5 or fewer ticketed cleaning days (or the precinct prior carries ≥ 37.5% of the weight), the site shows a "Limited data" notice saying part of the estimate is borrowed from nearby blocks in the precinct, with the precinct's typical risk.
+5. **How often an agent comes**, per block side: see the next section. That share is the ticket risk shown, assuming an agent who comes tickets every car breaking the rule. No public data measures how many cars agents let go; if they let some go, the real chance is lower.
+
+## How often an agent comes
+
+Code: `pipeline/routes.py`. A *window* is one scheduled, non-suspended cleaning day on one block side, from 30 minutes before the posted start to 30 minutes after the posted end. A *visit* is a window in which an NYPD or DSNY agent was on that block. A *no-ticket visit* is a visit in which no street cleaning ticket was written on that block side. No public record logs no-ticket visits, so they are estimated.
+
+| Symbol | Meaning (per block side) |
+|---|---|
+| `n` | windows |
+| `k` | windows with a street cleaning ticket on this block side |
+| `m` | windows in which a rebuilt route crosses this block side, worked out with this block side's own tickets left out |
+| `h` | windows counted in both `k` and `m` |
+| `q` | share of visits that end in a street cleaning ticket |
+| `V` | share of windows with a visit: the number on the site |
+
+**Rebuilding routes.** One agent's tickets in one day, for every violation code, are put in the order they were written. NYPD tickets carry the agent's id. DSNY tickets don't, but ticket numbers (without the last digit, a check digit) run in sequence on each handheld, so an unbroken sequence (no jump over 60, no step back in time) is one agent. Between two consecutive stops at most 10 minutes and 2,000 feet apart, at no more than 300 feet a minute, the agent is taken to have used the shortest street path. Every block side on that path whose window was open is crossed. To get `m`, a block side's own tickets are left out and the stops before and after them are joined under the same rule.
+
+**Formulas.**
+
+1. `V × q = k / n`. A window has a ticket if an agent comes and the visit ends in a ticket.
+2. `q = h / m`. Among the visits found without using this block side's tickets, `h / m` is the share that had one.
+3. `V = (k / n) ÷ (h / m)`. This is (1) and (2) combined.
+4. `q = (h + 10·q₀) / (m + 10)` is used in place of (2), because `m` is small on many block sides. `q₀` is `h / m` pooled over block sides ticketed about as often (bands of `k / n` with edges at 3, 6, 10, 15, 20, 30 and 45%), times a precinct factor (actual ÷ expected `h` in the precinct, each plus 50). The weight 10 predicted `h` in alternate weeks best among 3 to 50.
+5. **Limited data.** With `k ≤ 5`, `V = Σk·Σm / (Σn·Σh)` summed over all such block sides in the city with a similar `m / n` (bands with edges at 2, 5, 10, 17 and 30%). `m / n` was chosen because it carries over: block sides grouped by `m / n` in one half of the weeks gave nearly the same `V` in each group in the other half. The site shows a "Limited data" notice.
+6. `V` is never below the share of windows in which a ticket of any kind or a route puts an agent on the block side, and never above 100%.
+
+**Range.** For (4), a 10th to 90th percentile range from the sampling error of `k / n` and `q` combined. For (5), the estimates of the groups on either side.
+
+**Assumptions.**
+
+- Between two close stops, the agent took the shortest path, and being on a street means being able to ticket on it.
+- A visit is as likely to be crossed by a rebuilt route whether or not it ended in a ticket. If routes are easier to rebuild around ticketed visits, `V` is too low; if harder, too high.
+- The tickets used to rebuild routes include agents who weren't assigned to street cleaning that day. Leaving out agents with no street cleaning ticket that day changes the citywide figure by about one point.
+
+**Results** (Jul 2024 to Nov 2026). Block sides had a street cleaning ticket in 10.7% of windows, and a ticket or a route puts an agent there in 16.4%. Rebuilt routes detect 20% of ticketed windows, and 31% of the windows they cross had a ticket. The estimated visit rate averages 32% of windows; the median block side is at 29%, and 36% of block sides use the limited-data estimate.
+
+**Checks** (`pipeline/validate.py`). There is no record of no-ticket visits to test against, so these measure stability, not accuracy. Estimating every block side twice, from odd and from even weeks, gives a correlation of 0.87 and a median difference of 5 points; precinct medians differ by 1 point. Changing the 10-minute rule to 5, 15 or 20 minutes moves the citywide average between 32% and 34%.
+
+**What this replaced.** Until December 21, 2026 the site used a check on blocks an agent had just walked past, and showed a median of 70%. That check picked blocks where the agent wrote nothing in passing, then read tickets from other times that day as the chance a visit finds a car. That made visits look far more common than the data supports.
 
 ## Sweeper visits
 
@@ -43,28 +73,12 @@ SweepNYC visit times (since Sep 26, 2024) are counted in 15-minute slots on the 
 
 The fine is the most common amount for "NO PARKING-STREET CLEANING" in Open Parking and Camera Violations (`nc67-uf89`) this year ($65 citywide); late penalties of $10–$60 come from the same data. Expected yearly cost on a block side = ticket risk × cleaning windows per year × fine.
 
-## Validation (fit on Jul 2024–Sep 2025, test on Sep 2025–Nov 2026)
-
-| Predictor of each block side's share of ticketed cleaning days | Rank correlation | Mean abs. error |
-|---|---|---|
-| Block's own raw rate | 0.870 | 0.046 |
-| Shrunk rate (model) | 0.863 | 0.044 |
-| Raw rate, limited-data blocks | 0.683 | 0.019 |
-| Shrunk rate, limited-data blocks | 0.640 | 0.021 |
-
-Before calibration, the top decile predicted 45% and saw 35%; calibration (step 6) corrects this. Shrinkage lowers overall error slightly but does not improve ranking on limited-data blocks, where zero tickets over 100+ cleaning days is itself informative. That is why those blocks carry a notice rather than a confident number.
-
 ## Patrols (pipeline/patrols.py, site/data/patrols.json)
 
-No NYC dataset logs where parking enforcement patrols go (checked the Open Data catalog for patrol, traffic enforcement and agent datasets; NYPD Calls for Service and OATH summons data don't cover it). The ticket tables come closest: NYPD traffic agents (about two thirds of street-cleaning tickets) carry a stable agent id, and DSNY enforcement (the other third) carries its district command. Ordering an agent's tickets by time rebuilds the route.
+No NYC dataset logs where parking enforcement patrols go (checked the Open Data catalog for patrol, traffic enforcement and agent datasets; NYPD Calls for Service and OATH summons data don't cover it). The ticket tables come closest: NYPD traffic agents (about two thirds of street-cleaning tickets) carry a stable agent id, and DSNY enforcement (the other third) carries its district command.
 
 - A run ends after 45 minutes without a ticket. Output: agents and DSNY units out per cleaning day, tickets per agent-day, run length, and per precinct the agents per day, DSNY share and typical first and last ticket times.
-- **Walk-past check.** A block lying between two consecutive tickets by the same agent on the same street, at most one block and 5 minutes apart, during that block's cleaning window, was passed by an agent. On FY2027 data (Jul–Nov 2026, ~6,000 such block-days) only 16% of them got a ticket, while the zero-truncated Poisson `q` averaged 0.70 on the same blocks. Looser rules (up to 6 blocks, 10 minutes) give 20%.
-- **What it implies.** On a cleaning day a block gets a ticket if an agent comes (chance `P`) and finds a car to ticket (chance `Q`): `r = P × Q`. On walk-past days the agent came, so the ticketed share there estimates `Q`, and `P = r / Q`. Across all 8 bins of `r`, the walk-past ticketed share is close to the block's usual daily ticket rate (e.g. 0.07 vs 0.07, 0.16 vs 0.16, 0.44 vs 0.52), so `P` is about 1 citywide (ratio 1.12, 90% interval 1.06–1.17, capped at 1). Agents come nearly every cleaning day on blocks they walk. Low-ticket blocks on routes are low because few cars break the rule, not because nobody checks.
-- **In plain words, for one block side.** (1) Count cleaning days with a ticket, smoothed toward nearby blocks: say 8%. (2) The precinct's measured patrol rate: say 95% of cleaning days. (3) Count days with evidence an agent came: say 6 (5 ticketed, 1 walked past without a ticket). The weight on the precinct rate is 6 / (6 + 2) = 75%. (4) The old estimate from the block's own record, say 12%, gets the other 25%: 0.75 × 95% + 0.25 × 12% = 74% chance an agent comes. (5) That 74% is the ticket risk shown: the chance a car left there gets a ticket, if an agent who comes tickets it. Every result on the site shows these steps with that block's own numbers under "How this number was calculated".
-- **Per precinct**, `P` = Σ usual rate / Σ walk-past tickets over that precinct's walk-past block-days, shrunk toward the city with 200 pseudo block-days and capped at 1. The range uses ±1.28 binomial standard errors on the ticket count.
-- **Effect** (FY2027 test build): median risk went from 9% to 46%. By ticketed days: 0 days 2% → 2% (unchanged), 1 day 6% → 31%, 2–3 days 12% → 50%, 4–10 days 21% → 66%, over 10 days 37% → 79%. With the full 2.4-year history more blocks have evidence of visits, so more sit near their precinct's rate.
-- **Limits.** Walk-pasts are found only between tickets, so they skew to busy routes. If agents let some illegally parked cars go, the walk-past share understates how many cars break the rule, and these risks are too high. Drivers who see an agent and move would make the walk-past share lower than `Q` and `P` too high. That is one reason `P` is capped at 1.
+- These are statistics about agents, not used in the ticket risk.
 
 ## Data latency
 
@@ -83,7 +97,7 @@ No NYC dataset logs where parking enforcement patrols go (checked the Open Data 
 
 ## Known limits
 
-- The number assumes an agent who comes tickets every illegally parked car (no catch rate below 100%). If agents let some cars go, real odds are lower. The walk-past check can't separate how many cars break the rule from how many an agent lets go.
+- The number assumes an agent who comes tickets every car breaking the rule. If agents let some cars go, real odds are lower.
 - Block sides with signs that aren't in DOT's dataset, or whose tickets lack house numbers, are missing or under-counted.
 - Snow and emergency suspensions are announced on the day and aren't in DOT's calendar; the site links to DOT's status page.
 - Estimates describe the past ~2.4 years. Routes and enforcement change.
