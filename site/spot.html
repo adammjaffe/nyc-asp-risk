@@ -12,8 +12,30 @@
 <script src="analytics.js"></script>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- Gus, the frazzled curbside pigeon: an original mascot for this site -->
+  <symbol id="gus" viewBox="0 0 64 64">
+    <ellipse cx="32" cy="59" rx="18" ry="3" fill="#000" opacity=".12"/>
+    <path d="M18 45 L6 55 L17 52 L12 58 L22 51 Z" fill="#6e7787"/>
+    <ellipse cx="31" cy="43" rx="16" ry="13" fill="#9aa3b2"/>
+    <path d="M17 38 q3 -6 12 -7 l4 12 l4 -12 q9 1 11 9 q2 12 -6 16 q-10 4 -20 -1 q-7 -5 -5 -17 z" fill="#8a6a4a"/>
+    <path d="M29 31 l4 12 l-7 -5 z M37 31 l-4 12 l7 -5 z" fill="#6f5238"/>
+    <path d="M32 33 l2 0 l2 9 l-3 4 l-2 -5 z" fill="#3b6ea5" transform="rotate(14 33 38)"/>
+    <circle cx="33" cy="22" r="11" fill="#a9b1bf"/>
+    <path d="M28 12 q-3 -5 -6 -4 M33 11 q0 -6 3 -7 M37 12 q4 -4 7 -2" fill="none" stroke="#7d8697" stroke-width="1.6" stroke-linecap="round"/>
+    <circle cx="30" cy="21" r="3.4" fill="#fff"/><circle cx="39" cy="21" r="3.4" fill="#fff"/>
+    <circle cx="30.8" cy="21.8" r="1.5" fill="#1d2433"/><circle cx="38.4" cy="21.8" r="1.5" fill="#1d2433"/>
+    <path d="M26 18 l7 -3 M36 15 l7 3" stroke="#4a5263" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M27 25 q3 2 6 .4 M36 25.4 q3 1.6 6 -.4" fill="none" stroke="#7d8697" stroke-width="1"/>
+    <path d="M32 25.5 h6 l-3 5 z" fill="#e0a43a"/>
+    <path d="M49 12 q3 4 0 5.5 q-3 -1.5 0 -5.5 z" fill="#7fc3ea"/>
+    <path d="M27 55 v3 m-3 0 h6 M37 55 v3 m-3 0 h6" stroke="#e0a43a" stroke-width="2" stroke-linecap="round"/>
+    <g transform="rotate(12 49 43)"><rect x="43" y="34" width="13" height="18" rx="1" fill="#f28c28"/><path d="M45.5 39 h8 M45.5 43 h8 M45.5 47 h5" stroke="#fff" stroke-width="1.6"/></g>
+    <path d="M38 45 q5 3 8 1" fill="none" stroke="#6f5238" stroke-width="4.5" stroke-linecap="round"/>
+  </symbol>
+</svg>
 <header>
-  <h1>Where should I park?</h1>
+  <h1 class="gush1"><svg class="gussvg small" viewBox="0 0 64 64" aria-hidden="true"><use href="#gus"/></svg>Where should I park?</h1>
   <p class="sub">The closest block sides where you won't have to move for street cleaning for a long time, and a drive past all of them.
     <a href="./">← Ticket risk for one block</a></p>
 </header>
@@ -67,6 +89,7 @@
       <summary>How this works</summary>
       <p>We look at every block side within your walking distance that has street cleaning signs in the City's sign inventory, and work out when its next cleaning window is, skipping holidays and announced suspensions on DOT's calendar. Spots are ranked by how long you can stay and how far you'd walk. By default one more day without moving the car is worth 30 minutes of walking, counted both ways (to your destination now, and back to the car when you move it); time to park is the same anywhere, so it doesn't change the order. Use the slider to change that trade. If you say when you'll next move the car, every spot that's good until then ranks first, closest first.</p>
       <p>The drive passes each of the best block sides on the side you can park on: on a two-way street that's the side on your right, on a one-way street either side. It ends back at your destination, so if nothing was open you can go round again. Street directions come from the City's street centerline; turn restrictions aren't in that data, so follow the signs.</p>
+      <p>Gus, our curbside pigeon, is the site's own mascot.</p>
       <p>We can't see which spaces are free right now, and block sides with no street cleaning signs on file aren't shown: some of those have no cleaning rules at all (good for parking), others don't allow parking. Always check the posted signs and whether alternate side parking <a href="https://www.nyc.gov/html/dot/html/motorist/alternate-side-parking.shtml" target="_blank" rel="noopener">is suspended</a>. Not affiliated with the City of New York.</p>
     </details>
   </section>

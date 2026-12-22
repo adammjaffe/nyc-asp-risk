@@ -34,3 +34,10 @@ ol.spots li.next { background: #f1f6ff; }
 .slider strong { color: var(--ink); }
 .slider input { display: block; width: 100%; margin: 6px 0 0; }
 .slider .ends { display: flex; justify-content: space-between; font-size: .78rem; }
+.gush1 { display: flex; align-items: center; gap: 8px; }
+.gussvg { width: 72px; height: 72px; flex: none; }
+.gussvg.small { width: 40px; height: 40px; }
+.gus { display: flex; align-items: flex-end; gap: 6px; margin: 4px 0 10px; }
+.gus .bubble { position: relative; background: #fff7ec; border: 1px solid #f0c48f; border-radius: 12px; padding: 8px 10px; font-size: .9rem; }
+.gus .bubble::before { content: ""; position: absolute; left: -8px; bottom: 14px; border: 8px solid transparent; border-right-color: #f0c48f; border-left: 0; }
+.drive a, .drive button { min-width: 30%; }
