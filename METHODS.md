@@ -184,7 +184,7 @@ Precinct medians run from 6% (100th, Queens) and 9% (101st) to 81% (6th, Greenwi
 
 **What the other tickets changed.** With street cleaning tickets alone, the routes find 16% of known visits; with all violations, 20%. The average visit rate moves only from 30% to 32%. (Measured before opposite-side tickets were moved to the right side.)
 
-**How steady it is** (`pipeline/validate.py`). Changing the gap limit to 5, 15 or 20 minutes keeps the citywide average between 32% and 35%. Splitting the data into alternating weeks, precinct figures differ by about 1 point and single block sides by about 5. That tests steadiness, not accuracy: no public record of no-ticket visits exists to check against.
+**How steady it is** (`pipeline/validate.py`). Changing the gap limit to 5, 15 or 20 minutes keeps the citywide average between 34% and 37%. Splitting the data into alternating weeks, precinct figures differ by about 1 point and single block sides by about 6. That tests steadiness, not accuracy: no public record of no-ticket visits exists to check against.
 
 ### Assumptions
 
