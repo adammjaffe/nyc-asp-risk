@@ -272,11 +272,9 @@ def suspension_days(t):
     idx = pd.date_range(daily.index.min(), daily.index.max())
     daily = daily.reindex(idx, fill_value=0)
     dow = daily.index.dayofweek
-    # typical count for that weekday over the surrounding 8 weeks
-    typ = pd.Series(index=daily.index, dtype=float)
-    for d in range(7):
-        sub = daily[dow == d]
-        typ[sub.index] = sub.rolling(9, center=True, min_periods=3).median()
+    # typical count for that weekday over the whole period. Not a rolling window: a long run of snow
+    # suspensions drags a local median down until the suspended days themselves look normal.
+    typ = daily.groupby(dow).transform("median")
     active = (dow < 6) & (typ > 200)
     suspended = active & (daily < 0.15 * typ)
     # last date with complete data: last day reaching half the typical volume
@@ -434,14 +432,12 @@ def load_sweeps(data):
     first, last = daily.day.min(), daily.day.max()
     ser = daily.set_index("day").visits.reindex(pd.date_range(first, last), fill_value=0)
     dow = ser.index.dayofweek
-    typ = pd.Series(index=ser.index, dtype=float)
-    for d in range(7):
-        sub = ser[dow == d]
-        typ[sub.index] = sub.rolling(9, center=True, min_periods=3).median()
     # The feed only logs real volume from late 2024 (a handful of visits a day before that), so start
     # counting at the first day with at least 20% of the typical weekday volume.
     first = ser.index[ser.values >= 0.2 * ser[dow < 5].median()][0]
-    ser, typ, dow = ser[ser.index >= first], typ[typ.index >= first], dow[dow.size - len(ser[ser.index >= first]):]
+    ser = ser[ser.index >= first]
+    dow = ser.index.dayofweek
+    typ = ser.groupby(dow).transform("median")      # whole period, as in suspension_days
     off = {d for d in ser.index[(dow < 5) & (typ > 500) & (ser < 0.15 * typ)]}
     for d, n in load_official_calendar().items():       # official holidays inside the window
         if first <= pd.Timestamp(d) <= last:
