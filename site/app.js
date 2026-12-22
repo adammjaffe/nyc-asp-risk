@@ -191,6 +191,9 @@ function renderResult(rec) {
       ${have}, too few to work out this block side's own number. The estimate is borrowed from similar block sides in the ${ordinal(rec.pr)} Precinct, so it could be well off.</div>`;
   }
 
+  const stationNote = nearStation(rec.g) ? `<div class="notice" role="note"><strong>Near a police station</strong>
+      Block sides this close to a station house tend to get fewer street cleaning tickets. That may be because police-connected cars there aren't ticketed, so this estimate may be too low for an ordinary car.</div>` : "";
+
   const fromTickets = rec.src === "tickets" ? `<div class="notice" role="note"><strong>Based on tickets, check the sign</strong>
       The City's data has no street cleaning sign we can place here. We worked out these days and hours from the street cleaning tickets written on this block side.</div>` : "";
 
@@ -205,6 +208,7 @@ function renderResult(rec) {
     ${calcLine(rec)}
     ${costLine(rec)}
     ${notice}
+    ${stationNote}
     <ul class="facts">${facts.map((f) => `<li>${f}</li>`).join("")}</ul>
     <div class="other" id="otherside"></div>
     <details class="verify" id="verify"><summary>Check the source data for this block</summary><div id="verifybody">Loading from NYC Open Data…</div></details>
