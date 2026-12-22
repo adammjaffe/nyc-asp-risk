@@ -249,12 +249,12 @@ function downloadGpx() {
 function gusSays(visits, R) {
   const best = visits.reduce((a, c) => (c.hours > (a ? a.hours : -1) ? c : a), null);
   let tip;
-  if (!best) tip = "Slim pickings. Go round once more, the curb turns over fast.";
-  else if (best.free.skipped && best.free.skipped.length) tip = `Holiday bonus: ${titleCase(best.rec.st)} skips a cleaning day, so you're set for ${fmtSpan(best.hours)}.`;
-  else if (best.hours >= 72) tip = `Grab ${titleCase(best.rec.st)} if it's open. ${fmtSpan(best.hours)} without moving? That's the good stuff.`;
-  else if (best.hours < 24) tip = "Nothing long-term out here today. Park, set an alarm, and I'll see you at the meter.";
-  else tip = "Drive slow, look for the gap, and signal early. Somebody always pulls out.";
-  if (R.route && R.route.minutes > 10) tip += " Long loop, so start with number 1.";
+  if (!best) tip = "Nothing. Of course nothing. Go round again, somebody has to leave eventually.";
+  else if (best.free.skipped && best.free.skipped.length) tip = `Wait. ${titleCase(best.rec.st)} skips a cleaning day? ${fmtSpan(best.hours)} of peace. I don't trust it, but take it.`;
+  else if (best.hours >= 72) tip = `${titleCase(best.rec.st)}: ${fmtSpan(best.hours)} without moving. If it's open, park and tell no one.`;
+  else if (best.hours < 24) tip = "Under a day. I'll be up all night thinking about it. Set two alarms.";
+  else tip = "Drive slow. The second you speed up, a spot opens behind you.";
+  if (R.route && R.route.minutes > 10) tip += " And it's a long loop. Naturally.";
   return `<div class="gus">${GUS_SVG}<div class="bubble"><strong>Gus says:</strong> ${esc(tip)}</div></div>`;
 }
 const GUS_SVG = `<svg class="gussvg" viewBox="0 0 64 64" aria-hidden="true"><use href="#gus"/></svg>`;
