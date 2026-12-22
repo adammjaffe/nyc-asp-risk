@@ -45,7 +45,7 @@ YEARS_OF_HISTORY = 3
 
 TICKET_COLS = ("summons_number,issue_date,violation_time,violation_county,"
                "violation_precinct,street_code1,house_number,street_name,"
-               "issuing_agency,issuer_code,issuer_command,issuer_squad")
+               "issuing_agency,issuer_code,issuer_command,issuer_squad,front_opposite")
 CENTERLINE_COLS = ("the_geom,physicalid,b5sc,full_street_name,boroughcode,"
                    "l_low_hn,l_high_hn,r_low_hn,r_high_hn,"
                    "l_blockfaceid,r_blockfaceid,lsubsect,rsubsect,trafdir")
@@ -111,16 +111,26 @@ def ticket_dataset(fy, session):
     return None
 
 
+def ticket_select(cols, dataset, session):
+    """Column list for a ticket table. front_opposite says whether the car stood in front of the house
+    number on the ticket (F) or across the street from it (O); its real name differs between years."""
+    r = session.get(f"https://data.cityofnewyork.us/api/views/{dataset}/columns.json", timeout=60)
+    r.raise_for_status()
+    name = next(c["fieldName"] for c in r.json() if c["fieldName"].startswith("violation_in_front_of_or"))
+    return cols.replace("front_opposite", f"{name} AS front_opposite")
+
+
 def fetch_tickets(dataset, fy, session):
     """Code-21 tickets for one fiscal year, pulled month by month (fast: no server-side sort)."""
     frames = []
+    cols = ticket_select(TICKET_COLS, dataset, session)
     for i in range(12):
         y, m = (fy - 1, 7 + i) if i < 6 else (fy, i - 5)
         start = dt.date(y, m, 1)
         if start > dt.date.today():
             break
         nxt = dt.date(y + (m == 12), m % 12 + 1, 1)
-        q = (f"SELECT {TICKET_COLS} WHERE violation_code=21 AND issue_date >= '{start}T00:00:00' "
+        q = (f"SELECT {cols} WHERE violation_code=21 AND issue_date >= '{start}T00:00:00' "
              f"AND issue_date < '{nxt}T00:00:00'")
         df = soql_csv(dataset, q, session)
         frames.append(df)
@@ -128,7 +138,7 @@ def fetch_tickets(dataset, fy, session):
 
 
 OTHER_COLS = ("summons_number,issue_date,violation_time,violation_precinct,violation_county,"
-              "street_code1,house_number,issuing_agency,issuer_code,issuer_command")
+              "street_code1,house_number,issuing_agency,issuer_code,issuer_command,front_opposite")
 # Cleaning windows run from midnight to mid-afternoon, so later tickets can't place an officer in one.
 OTHER_HOURS = ("(violation_time like '%A' OR violation_time like '12%P' OR violation_time like '01%P' "
                "OR violation_time like '02%P')")
@@ -137,6 +147,7 @@ OTHER_HOURS = ("(violation_time like '%A' OR violation_time like '12%P' OR viola
 def fetch_other_tickets(dataset, fy, session, path):
     """NYPD (T) and DSNY (S) tickets for every violation except street cleaning, as compact arrays."""
     from build import ticket_fields
+    cols = ticket_select(OTHER_COLS, dataset, session)
 
     def half_month(j):      # half months stay under one page, so no unsorted paging
         i, second = divmod(j, 2)
@@ -145,7 +156,7 @@ def fetch_other_tickets(dataset, fy, session, path):
         if start > dt.date.today():
             return None
         nxt = dt.date(y + (m == 12), m % 12 + 1, 1) if second else dt.date(y, m, 16)
-        df = soql_csv(dataset, f"SELECT {OTHER_COLS} WHERE issuing_agency in ('T','S') AND violation_code!=21 "
+        df = soql_csv(dataset, f"SELECT {cols} WHERE issuing_agency in ('T','S') AND violation_code!=21 "
                                f"AND {OTHER_HOURS} AND issue_date >= '{start}T00:00:00' "
                                f"AND issue_date < '{nxt}T00:00:00'", session)
         df = ticket_fields(df).dropna(subset=["hn", "date", "minute"])
@@ -154,7 +165,7 @@ def fetch_other_tickets(dataset, fy, session, path):
             summons=num(df.summons_number), date=df.date.values.astype("datetime64[D]").astype(np.int32),
             minute=df.minute.astype(np.int16), b5sc=num(df.b5sc).astype(np.int32),
             hn=df.hn.astype(np.int64), precinct=df.precinct.fillna(0).astype(np.int16),
-            nypd=(df.issuing_agency == "T"), code=num(df.issuer_code),
+            nypd=(df.issuing_agency == "T"), opposite=df.opposite, code=num(df.issuer_code),
             command=df.issuer_command.fillna("").str.strip()))
 
     with ThreadPoolExecutor(3) as ex:
@@ -175,7 +186,9 @@ def save(df, path):
 
 
 def has_columns(path, cols):
-    """True if a cached CSV already has every column in a comma-separated list."""
+    """True if a cached CSV or npz already has every column in a comma-separated list."""
+    if path.endswith(".npz"):
+        return set(cols.split(",")) <= set(np.load(path).files)
     with open(path) as f:
         header = f.readline().strip().replace('"', "").split(",")
     return set(cols.split(",")) <= set(header)
@@ -223,7 +236,7 @@ def main():
                 continue
             print(f"tickets FY{fy} ({ds})")
             save(fetch_tickets(ds, fy, s), p)
-        p, go = need(f"other_FY{fy}.npz", always=(fy >= fy_now))
+        p, go = need(f"other_FY{fy}.npz", always=(fy >= fy_now), cols="opposite")
         if go:
             ds = ticket_dataset(fy, s)
             if ds:

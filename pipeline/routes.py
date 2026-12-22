@@ -45,7 +45,7 @@ def load_other(data):
     frames = []
     for p in sorted(glob.glob(os.path.join(data, "other_FY*.npz"))):
         z = np.load(p)
-        d = pd.DataFrame({c: z[c] for c in ("summons", "date", "minute", "b5sc", "hn", "precinct", "nypd", "code")})
+        d = pd.DataFrame({c: z[c] for c in ("summons", "date", "minute", "b5sc", "hn", "precinct", "nypd", "code", "opposite")})
         d["command"] = pd.Categorical.from_codes(z["command"], z["command_names"]).astype(str)
         frames.append(d)
     if not frames:
