@@ -194,10 +194,6 @@ Precinct medians run from 7% (100th, Queens) and 8% (101st) to 78% (6th, Greenwi
 
 The routes use every agent's tickets, including agents who weren't assigned to street cleaning that day; leaving those out changes the citywide figure by about one point. A visit is also not a certain ticket: the visit rate equals your chance of a ticket only if a visiting agent tickets every car breaking the rule. On 344 block sides the formula reaches 100%, usually because routes go past often but rarely when there was a ticket; treat those as "high", not as certain.
 
-### What this replaced
-
-Until December 21, 2026 the site showed a median of 70%. That came from blocks an agent had just walked past: it found 16% had a ticket that day and read that as how often a visit ends in a ticket. But it chose blocks where that agent had just written nothing, so the agent's own tickets were left out by design. That made visits look unproductive, and so far more frequent than they are. Step 3 fixes this by ignoring a block's own tickets when it rebuilds the route, then counting how many of the visits it finds had one (31%, not 16%).
-
 ## Sweeper visits
 
 For each block side: distinct days the DSNY broom was logged on the segment(s), on the block's scheduled weekdays, divided by the number of such weekdays in the window, excluding days the brooms didn't run citywide (holidays, snow). The feed only logs real volume from late September 2024, so the window starts at the first day with at least 20% of typical weekday volume. The share is a lower bound if the GPS feed misses some trips.
