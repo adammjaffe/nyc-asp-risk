@@ -191,10 +191,14 @@ function renderResult(rec) {
       ${have}, too few to work out this block side's own number. The estimate is borrowed from similar block sides in the ${ordinal(rec.pr)} Precinct, so it could be well off.</div>`;
   }
 
+  const fromTickets = rec.src === "tickets" ? `<div class="notice" role="note"><strong>Based on tickets, check the sign</strong>
+      The City's data has no street cleaning sign we can place here. We worked out these days and hours from the street cleaning tickets written on this block side.</div>` : "";
+
   el.innerHTML = `<div class="card">
     <h2>${esc(titleCase(rec.st))}, ${rec.side} side</h2>
     <div class="where">${range ? `House numbers ${esc(range)} · ` : ""}${BORO[rec.b]}</div>
     <div class="sched"><div class="stitle">No parking ${fmtDays(rec.days)}, ${window}</div>${nextTxt ? `<div>${nextTxt}</div>` : ""}<div class="small"><a href="https://www.nyc.gov/html/dot/html/motorist/alternate-side-parking.shtml" target="_blank" rel="noopener">Snow or emergency suspensions: check DOT</a></div></div>
+    ${fromTickets}
     <div>Chance an agent comes by during the window. That is the chance of a ticket if you stay parked through it, assuming an agent who comes tickets every car breaking the rule:</div>
     <div class="big"><span class="pct" style="color:${riskColor(rec.risk)}">${pct(rec.risk)}</span><span class="words">${oddsWords(rec.risk)}</span></div>
     <div class="range">Likely range ${pct(rec.lo)} to ${pct(rec.hi)}</div>
@@ -311,7 +315,7 @@ async function loadVerify(rec) {
     const pad = 60;
     const params = {
       $select: "on_street,from_street,to_street,side_of_street,sign_description,order_completed_on_date",
-      $where: `record_type='Current' AND sign_description like '%BROOM%' AND sign_x_coord between ${x1 - pad} and ${x2 + pad} AND sign_y_coord between ${y1 - pad} and ${y2 + pad}`,
+      $where: `record_type='Current' AND (sign_description like '%BROOM%' OR sign_description like '%BRROM%') AND sign_x_coord between ${x1 - pad} and ${x2 + pad} AND sign_y_coord between ${y1 - pad} and ${y2 + pad}`,
       $limit: 60,
     };
     try {
@@ -333,7 +337,9 @@ async function loadVerify(rec) {
           cls: r.side_of_street === letter ? "mine" : "",
           cells: [r.side_of_street, `×${n}`, r.sign_description.replace(/\(SUPERSEDES.*$/, "").replace(/\(SANITATION BROOM SYMBOL\)\s*/, ""),
             `${titleCase(r.from_street || "")} – ${titleCase(r.to_street || "")}`, isoDay(r.order_completed_on_date)],
-        }))) : "<p>No matching signs returned.</p>") + srcLinks("nfid-uabd", params, "Parking Regulation Locations and Signs"));
+        }))) : rec.src === "tickets" ? "<p>None on file for this block side. Its schedule comes from the tickets below.</p>"
+          : rec.src ? "<p>DOT lists a sign for this block side but not its exact position, so it isn't shown here. We placed it by its cross streets.</p>"
+            : "<p>No matching signs returned.</p>") + srcLinks("nfid-uabd", params, "Parking Regulation Locations and Signs"));
     } catch (e) { parts.push(`<p>Couldn't load signs (${esc(e.message)}).</p>`); }
   }
   box.innerHTML = parts.join("") + "<p>Loading tickets…</p>";
@@ -343,9 +349,12 @@ async function loadVerify(rec) {
   const [plo, phi] = BORO_PRECINCTS[rec.b] || [0, 200];
   const tix = [];
   let shownParams = null, shownId = null;
+  const within = (hn, r) => r && hn % 2 === r[0] % 2 && hn >= r[0] && hn <= r[1];
   for (const [fy, id] of ds) {
+    // F = in front of the house number, O = across the street from it; the column was renamed in FY2027
+    const front = +fy >= 2027 ? "violation_in_front_of_or_opposite" : "violation_in_front_of_or";
     const params = {
-      $select: "summons_number,issue_date,violation_time,house_number,street_name,violation_precinct",
+      $select: `summons_number,issue_date,violation_time,house_number,street_name,violation_precinct,${front} AS front`,
       $where: `violation_code=21 AND street_code1=${+rec.sc.slice(1)} AND violation_precinct between ${plo} and ${phi}`,
       $order: "issue_date DESC", $limit: 5000,
     };
@@ -354,7 +363,7 @@ async function loadVerify(rec) {
       const rows = await odQuery(id, params);
       for (const r of rows) {
         const hn = houseNum(r.house_number);
-        if (hn == null || !rec.h || hn % 2 !== rec.h[0] % 2 || hn < rec.h[0] || hn > rec.h[1]) continue;
+        if (hn == null || !within(hn, r.front === "O" ? rec.ho : rec.h)) continue;
         tix.push({ ...r, fy });
       }
     } catch (e) { parts.push(`<p>Couldn't load FY${fy} tickets (${esc(e.message)}).</p>`); }
@@ -362,9 +371,9 @@ async function loadVerify(rec) {
   tix.sort((a, b) => (b.issue_date + b.violation_time).localeCompare(a.issue_date + a.violation_time));
   const fys = ds.map(([fy]) => fy).sort().join("–");
   parts.push(`<h4>Street cleaning tickets on this block side, FY${fys} (${tix.length.toLocaleString()})</h4>
-    <p class="note">Code 21 tickets with this street and a house number from ${esc(rec.hn ? rec.hn.join("–") : "?")} on the same side. Newest 25 shown. The City's fiscal year starts July 1.</p>` +
+    <p class="note">Code 21 (street cleaning) tickets on this street ${rec.hn ? `in front of house numbers ${esc(rec.hn.join("–"))}, or ` : ""}marked "opposite" a house number across the street. Newest 25 shown. The City's fiscal year starts July 1.</p>` +
     (tix.length ? table(["Date", "Time", "House #", "Street as written", "Summons #"], tix.slice(0, 25).map((r) => ({
-      cells: [isoDay(r.issue_date), (r.violation_time || "").replace(/^(\d\d)(\d\d)([AP])$/, "$1:$2 $3M"), r.house_number, r.street_name, r.summons_number],
+      cells: [isoDay(r.issue_date), (r.violation_time || "").replace(/^(\d\d)(\d\d)([AP])$/, "$1:$2 $3M"), (r.front === "O" ? "Opposite " : "") + r.house_number, r.street_name, r.summons_number],
     }))) : "<p>No tickets found.</p>") + (shownId ? srcLinks(shownId, shownParams, `Parking Violations Issued FY${ds[0][0]}`) : ""));
   box.innerHTML = parts.join("") + "<p>Loading sweeper visits…</p>";
 
@@ -391,7 +400,7 @@ async function showOtherSide(rec) {
       ${fmtDays(other.days)} ${fmtTime(other.t[0])}–${fmtTime(other.t[1])}. <button class="link" type="button">Show</button>`;
     box.querySelector("button").onclick = () => renderResult(other);
   } else {
-    box.textContent = "No street cleaning signs found for the other side of this street.";
+    box.textContent = "No street cleaning schedule found for the other side of this street.";
   }
 }
 function ordinal(n) {
@@ -418,7 +427,7 @@ legend.onAdd = () => {
   const d = L.DomUtil.create("div", "legend");
   d.innerHTML = "<strong>Ticket risk</strong><br>" + [[0.05, "under 10%"], [0.2, "10–25%"], [0.4, "25–50%"], [0.6, "50–75%"], [0.9, "over 75%"]]
     .map(([r, t]) => `<i style="background:${riskColor(r)}"></i>${t}`).join("<br>") +
-    '<br><i style="background:#c9ced6"></i>no color: no cleaning signs on file<br><small>Zoom in to see blocks</small>';
+    '<br><i style="background:#c9ced6"></i>no color: no cleaning schedule found<br><small>Zoom in to see blocks</small>';
   return d;
 };
 legend.addTo(map);

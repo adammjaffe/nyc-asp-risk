@@ -4,7 +4,8 @@ Usage:  python pipeline/build.py [--data data/raw] [--out site/data]
 
 Steps
   1. Block faces from the street centerline (one per side of each block).
-  2. ASP schedule per block face from DOT "broom" parking signs (nearest segment + side).
+  2. ASP schedule per block face from DOT "broom" parking signs (nearest segment + side), or
+     from cross streets or tickets where that isn't possible (schedules.py).
   3. Street-cleaning tickets (code 21) matched to block faces by street code + house number.
   4. Citywide ASP suspension days inferred from days with almost no code-21 tickets.
   5. Per block face: cleaning windows, and which of them had a ticket.
@@ -26,6 +27,7 @@ import numpy as np
 import pandas as pd
 import patrols
 import routes
+import schedules
 from pyproj import Transformer
 from scipy.spatial import cKDTree
 from shapely import STRtree, wkt
@@ -94,8 +96,22 @@ TIME_RE = re.compile(r"((?:\d{1,2}(?::\d\d)?(?:AM|PM))|NOON|MIDNIGHT)\s*-\s*"
                      r"((?:\d{1,2}(?::\d\d)?(?:AM|PM))|NOON|MIDNIGHT)")
 
 
+def plain_sign(d):
+    """Rewrite older sign wording ('8:30-10AM TUES & FRI', '11AM TO 1PM', '10A M-11AM') the current way."""
+    d = re.sub(r"\bTO\s*-?\s*(?=\d|NOON|MIDNIGHT)", "-", d)
+    d = re.sub(r"(\d) ?([AP]) ?M\b", r"\1\2M", d)
+    d = re.sub(r"(?<![\d:])(\d{1,2}(?::\d\d)?)\s*-\s*(\d{1,2}(?::\d\d)?)([AP]M)", r"\1\3-\2\3", d)
+    for short, day in (("MON", 0), ("TUES?", 1), ("WED", 2), ("THURS?", 3), ("FRI", 4), ("SAT", 5)):
+        d = re.sub(rf"\b{short}\b", DAYS[day], d)
+    return d
+
+
 def parse_sign(desc):
     """Return (days tuple of 0-6, start_min, end_min) or None."""
+    return _parse_sign(desc) or _parse_sign(plain_sign(re.sub(r"\(.*?\)|W/", " ", desc.upper())))
+
+
+def _parse_sign(desc):
     d = desc.upper()
     d = re.sub(r"\(SUPERSEDES.*", "", d)
     d = re.sub(r"\(.*?\)|W/", " ", d)
@@ -178,8 +194,9 @@ def load_blockfaces(path):
 
 def sign_schedules(signs_path, seg):
     s = pd.read_csv(signs_path, dtype=str)
-    s = s.dropna(subset=["sign_x_coord", "sign_y_coord"])
     s["rule"] = s.sign_description.map(parse_sign)
+    unplaced = s[s.rule.notna() & (s.sign_x_coord.isna() | s.sign_y_coord.isna())]
+    s = s.dropna(subset=["sign_x_coord", "sign_y_coord"])
     print(f"  {len(s):,} broom signs with coordinates; {s.rule.notna().mean():.1%} parsed")
     s = s[s.rule.notna()]
     lines = seg.drop_duplicates("physicalid")[["physicalid", "geom", "street"]].reset_index(drop=True)
@@ -216,12 +233,15 @@ def sign_schedules(signs_path, seg):
         if bf:
             out.append((bf, r.rule))
     print(f"  {len(out):,} signs snapped to a block face")
+    placed = {bf for bf, _ in out}
+    extra = [x for x in schedules.signs_by_cross_street(unplaced, seg) if x[0] not in placed]
+    print(f"  {len({bf for bf, _ in extra}):,} more block faces from {len(unplaced):,} signs without coordinates")
     sched = {}
-    for bf, rules in pd.DataFrame(out, columns=["bf", "rule"]).groupby("bf").rule:
+    for bf, rules in pd.DataFrame(out + extra, columns=["bf", "rule"]).groupby("bf").rule:
         cnt = Counter(rules)
         (rule, n), total = cnt.most_common(1)[0], sum(cnt.values())
         sched[bf] = dict(days=list(rule[0]), start=rule[1], end=rule[2], signs=total,
-                         mixed=len(cnt) > 1 and n / total < 0.8)
+                         mixed=len(cnt) > 1 and n / total < 0.8, src="signs" if bf in placed else "cross streets")
     print(f"  {len(sched):,} block faces with a sign schedule")
     return sched
 
@@ -249,16 +269,20 @@ def load_tickets(paths):
     return t
 
 
+def across_street(seg):
+    """The block side across the street, per segment and side."""
+    both = seg.pivot_table(index="physicalid", columns="side", values="bf", aggfunc="first").dropna()
+    return pd.concat([pd.DataFrame(dict(physicalid=both.index, side="L", across=both.R.values)),
+                      pd.DataFrame(dict(physicalid=both.index, side="R", across=both.L.values))])
+
+
 def match_tickets(t, seg):
     sides = seg.dropna(subset=["lo", "hi"]).copy()
     sides["lo"] = sides.lo.astype(np.int64)
     sides["hi"] = sides.hi.astype(np.int64)
     sides["par"] = sides.lo % 2
-    # block side across the street, for tickets written "opposite" a house number
-    both = seg.pivot_table(index="physicalid", columns="side", values="bf", aggfunc="first").dropna()
-    across = pd.concat([pd.DataFrame(dict(physicalid=both.index, side="L", across=both.R.values)),
-                        pd.DataFrame(dict(physicalid=both.index, side="R", across=both.L.values))])
-    sides = sides.merge(across, on=["physicalid", "side"], how="left")
+    # for tickets written "opposite" a house number
+    sides = sides.merge(across_street(seg), on=["physicalid", "side"], how="left")
     sides = sides[["b5sc", "par", "lo", "hi", "bf", "across"]].sort_values("lo")
     tt = t.dropna(subset=["hn", "date"]).copy()
     tt["hn"] = tt.hn.astype(np.int64)
@@ -403,6 +427,10 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
             off=None if pd.isna(r.offset) else int(r.offset),
             oh=r.ohist if isinstance(r.ohist, list) and r.k >= 5 else None,
         )
+        if r.across_lo == r.across_lo:                 # house numbers across the street, for "opposite" tickets
+            rec["ho"] = [int(r.across_lo), int(r.across_hi)]
+        if s["src"] != "signs":
+            rec["src"] = s["src"]
         if sw:
             rec["broom"] = sw
         if r.bf in (timing or {}):
@@ -544,11 +572,17 @@ def prepare(data):
     matched = match_tickets(t, seg)
     print("4. suspension days")
     start, end, susp, _ = suspension_days(t)
+    found = schedules.ticket_schedules(matched, start, end, susp, skip=sched)
+    sched.update(found)
+    print(f"  {len(found):,} more block faces with a schedule worked out from tickets")
     # one row per block face: longest segment's geometry, full house range
     g = seg.copy()
     g["len"] = g.geom.map(lambda x: x.length)
     rng = g.groupby("bf").agg(lo=("lo", "min"), hi=("hi", "max"))
     bfs = g.sort_values("len", ascending=False).drop_duplicates("bf").drop(columns=["lo", "hi"]).join(rng, on="bf")
+    far = bfs[["physicalid", "side"]].merge(across_street(seg), how="left").across.map(rng.to_dict("index"))
+    bfs["across_lo"] = [x["lo"] if isinstance(x, dict) else np.nan for x in far]
+    bfs["across_hi"] = [x["hi"] if isinstance(x, dict) else np.nan for x in far]
     bfs["cx"] = bfs.geom.map(lambda x: x.centroid.x)
     bfs["cy"] = bfs.geom.map(lambda x: x.centroid.y)
     bfs["lo_txt"] = [hn_txt(v, bo) for v, bo in zip(bfs.lo, bfs.boro)]
@@ -578,7 +612,8 @@ def main():
     city, _, _ = add_risk(b, sched, seg, matched, args.data, start, end, susp)
     stats_ = dict(tickets=int(len(t)), matched=int(len(matched)), in_window=int(len(mt)),
                   blockfaces=int(len(b)), median_risk=round(float(b.risk.median()), 3),
-                  few_share=round(float(b.few.mean()), 3), windows=city)
+                  few_share=round(float(b.few.mean()), 3), windows=city,
+                  from_tickets=int(sum(sched[x]["src"] == "tickets" for x in b.bf)))
     os.makedirs(os.path.dirname(args.csv) or ".", exist_ok=True)
     b.drop(columns=["geom"]).to_csv(args.csv, index=False)
     _, ps = patrols.summarize(t, start, end)
