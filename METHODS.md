@@ -270,6 +270,7 @@ No NYC dataset logs where parking enforcement patrols go (checked the Open Data 
 ## Known limits
 
 - The number assumes an agent who comes tickets every car breaking the rule. If agents let some cars go, real odds are lower.
+- Near police station houses the estimate may be too low for an ordinary car. Block sides whose middle is within 250 ft of one average 17%, and 25% at 250 to 500 ft, against about 36% from 500 to 4,000 ft. The drop also shows within precincts, and is much smaller near firehouses. Tickets can't show whether agents skip these blocks or come and pass over police-connected cars. The site shows a notice within 500 ft (`site/stations.js`).
 - Block sides with signs that aren't in DOT's dataset, or whose tickets lack house numbers, are missing or under-counted.
 - Snow and emergency suspensions are announced on the day and aren't in DOT's calendar; the site links to DOT's status page.
 - Estimates describe the past ~2.4 years. Routes and enforcement change.

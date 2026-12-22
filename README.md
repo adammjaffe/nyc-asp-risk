@@ -16,7 +16,7 @@ pipeline/holidays.py  DOT's ASP holiday calendar -> pipeline/asp_suspensions.jso
 pipeline/streets.py   driving graph (one-way directions, block sides) for the best-spot finder
 site/                 the website (vanilla JS + Leaflet); site/data/ is generated
                       spot.html + rank.js + route.js: best-spot finder and survey drive
-tests/                node tests/rank.test.js && node tests/route.test.js
+tests/                node tests/rank.test.js && node tests/route.test.js && node tests/stations.test.js
 .github/workflows/    monthly rebuild and deploy to GitHub Pages
 ```
 
