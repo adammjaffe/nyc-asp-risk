@@ -25,46 +25,178 @@ Adjudication outcomes (`nc67-uf89`) are **not** used: a ticket that was later di
 
 ## How often an agent comes
 
-Code: `pipeline/routes.py`.
+Code: `pipeline/routes.py`. The risk shown on the site is the share of a block side's cleaning windows in which a patrol agent visited.
 
-**The question: in how many cleaning windows did a patrol agent visit this block side?**
+### The question
 
-A *window* is one scheduled, non-suspended cleaning day on one block side, from 30 minutes before the posted start to 30 minutes after the posted end. A *visit* is a window in which an NYPD or DSNY agent was on the block. A *no-ticket visit* is a visit in which no street cleaning ticket was written on that block side, probably because no car was breaking the rule.
+**How many times did a patrol agent visit this block side during its cleaning windows?**
 
-1. **Start with the minimum.** Every window with a ticket had a visit. Call these the known visits, `K`, out of `N` windows.
-2. **Rebuild agents' routes.** One agent's tickets in one day, for every violation code, are put in the order they were written. NYPD tickets carry the agent's id. DSNY tickets don't, but ticket numbers (without the last digit, a check digit) run in sequence on each handheld, so an unbroken sequence (no jump over 60, no step back in time) is one agent. Between two consecutive stops at most 10 minutes and 2,000 feet apart, at no more than 300 feet a minute, the agent is taken to have used the shortest street path.
-3. **Count the no-ticket visits the routes find.** `U` is the number of windows in which a route goes past the block side and no ticket was written there.
-4. **Test the routes on known visits.** For each known visit, ignore the tickets on that block side and rebuild the route from the agent's other tickets. `F` is the number of known visits where the route still goes past. The share found is
+| Term | Exact meaning here |
+|---|---|
+| Block side | One side of one street between two intersections. 55,870 have street cleaning signs. |
+| Window | One scheduled cleaning slot on one block side on one date, such as Tuesday 9:00 to 10:30, from 30 minutes before to 30 minutes after the posted hours. Suspended days are left out. |
+| Visit | An agent was on the block during the window, whether or not they wrote a ticket. |
+| Known visit | A window with at least one street cleaning ticket on that block side. |
+| No-ticket visit | A visit with no street cleaning ticket written on that block side. |
+| Visit rate, `V` | Windows with a visit ÷ all windows. This is the number on the site. |
 
-   `D = F / K` (equation 1)
+### Step 1: start with the minimum
 
-5. **Scale up.** If routes find a share `D` of known visits, assume they find the same share of no-ticket visits:
+An agent visited every time they wrote a ticket on the block side. That is the minimum number of visits, and citywide it covers 10.7% of windows. The rest are no-ticket visits, probably because no car was breaking the rule. They leave no record on the block, so they have to be estimated.
 
-   `no-ticket visits = U / D` (equation 2)
+### Step 2: work out each agent's route from the tickets they did write
 
-   `V = (K + U / D) / N` (equation 3)
+1. **Separate the agents.** NYPD tickets carry an agent id. Sanitation (DSNY) tickets don't, but their ticket numbers (without the last digit, a check digit) run in sequence on each officer's device, so an unbroken sequence (no jump over 60, no step back in time) is treated as one officer.
+2. **Put each agent's tickets in order** by ticket number, which also settles tickets written in the same minute. This uses their tickets for every violation, such as meters and hydrants, because each one shows where the agent was. That added 10.2 million tickets to the 4.5 million for street cleaning.
+3. **Fill in the gaps.** Between two ticketed blocks, the agent is assumed to have taken the shortest walk along the street grid. Every block on that walk whose own window was open counts as a visit.
+4. **Only fill plausible gaps:** at most 10 minutes, at most 2,000 feet, and no faster than a brisk walk (300 feet a minute). Longer gaps stay blank.
 
-   `V` is the visit rate: the number on the site.
+When a route goes past a block side during its window and no ticket was written there, that is a no-ticket visit found. Not all can be found, because routes have gaps that can't be filled: before the first ticket, after the last, and between distant ones.
 
-**Steadying a single block side.** `F` and `U` are small on one block side, so 10 route-found windows from similar block sides are added to them. A share `q₀` of the 10 is ticketed: `F' = F + 10·q₀` and `U' = U + 10·(1 − q₀)` (equation 4). `q₀` is `F / (F + U)` pooled over block sides ticketed about as often (bands of `K / N` with edges at 3, 6, 10, 15, 20, 30 and 45%), times a precinct factor (actual ÷ expected `F` in the precinct, each plus 50). The weight 10 predicted `F` in alternate weeks best among 3 to 50. The code computes the same thing as `V = (K / N) ÷ (F' / (F' + U'))`.
+### Step 3: test the routes on visits we know happened
 
-**Block sides with few tickets.** With `K ≤ 5`, equation 3 is applied to the summed counts of all such block sides whose routes find a visit about as often (bands of `(F + U) / N` with edges at 2, 5, 10, 17 and 30%), then multiplied by a precinct factor, so the estimate reflects similar block sides nearby. The factor improved predictions for held-out weeks. The site shows a "Limited data" notice.
+For each known visit, ignore the tickets on that block side, rebuild the route from the agent's other tickets, and see whether it still goes past the block.
 
-**Limits on the result.** `V` is never below the share of windows in which a ticket of any kind or a route puts an agent on the block side, and never above 100%.
+| Symbol | What is counted | Citywide, per 1,000 windows |
+|---|---|---|
+| `N` | Cleaning windows | 1,000 |
+| `K` | Known visits: windows with a ticket on this block side | 107.2 |
+| `F` | Known visits that the routes find in this test | 21.6 |
+| `U` | No-ticket visits that the routes find | 48.3 |
 
-**Range.** A 10th to 90th percentile range from the sampling error of the counts. For block sides with few tickets, the estimates of the groups on either side.
+**Equation 1.** The share of known visits the routes find:
 
-**Assumptions.**
+```math
+D = \frac{F}{K}
+```
 
-- Between two close stops, the agent took the shortest path, and being on a street means being able to ticket on it.
-- Routes find a no-ticket visit as often as they find a visit with a ticket. If routes are easier to rebuild around ticketed visits, `V` is too low; if harder, too high.
-- The tickets used to rebuild routes include agents who weren't assigned to street cleaning that day. Leaving out agents with no street cleaning ticket that day changes the citywide figure by about one point.
+Citywide, `D` = 21.6 ÷ 107.2 = 20%. The routes find about 1 visit in 5.
 
-**Results** (Jul 2024 to Nov 2026). Block sides had a street cleaning ticket in 10.7% of windows, and a ticket or a route puts an agent there in 16.4%. Routes find 20% of known visits (`D`), and 31% of the visits they find had a ticket. The estimated visit rate averages 32% of windows; the median block side is at 30%, and 36% of block sides use the limited-data estimate.
+### Step 4: scale up
 
-**Checks** (`pipeline/validate.py`). There is no record of no-ticket visits to test against, so these measure stability, not accuracy. Estimating every block side twice, from odd and from even weeks, gives a correlation of 0.87 and a median difference of 5 points; precinct medians differ by 1 point. Changing the 10-minute rule to 5, 15 or 20 minutes moves the citywide average between 32% and 35%.
+If the routes find 1 known visit in 5, they are assumed to find 1 no-ticket visit in 5 too.
 
-**What this replaced.** Until December 21, 2026 the site used a check on blocks an agent had just walked past, and showed a median of 70%. That check picked blocks where the agent wrote nothing in passing, then read tickets from other times that day as the chance a visit finds a car. That made visits look far more common than the data supports.
+**Equation 2.** All no-ticket visits, found or not:
+
+```math
+\text{no-ticket visits} = \frac{U}{D}
+```
+
+**Equation 3.** The visit rate is known visits plus no-ticket visits, as a share of windows:
+
+```math
+V = \frac{K + U / D}{N}
+```
+
+Citywide, that is 107 known visits plus 48.3 ÷ 20.1% = 240 no-ticket visits, or 347 visits per 1,000 windows: **35%**. This treats the city as one big block. Working it out block by block, as the site does, gives an average of 32%.
+
+### A single block side: estimating from similar block sides
+
+One block side has only a few visits found by the routes, too few to say what share of its visits end in a ticket. So **that share is partly an estimate based on similar block sides**. The known visits (`K`) are always the block side's own.
+
+**What "similar" means.** Two block sides are similar when they got tickets in about the same share of their cleaning windows (`K ÷ N`). Every block side in the city with 6 or more known visits is sorted into one of eight groups by that share, and block sides in the same group are similar. Street, distance, cleaning days and hours play no part. The police precinct is not part of the definition either; it is a separate correction applied afterwards. Block sides with 5 or fewer known visits are grouped differently (see below).
+
+| Share of windows with a ticket | Block sides | Share of found visits that had a ticket |
+|---|---|---|
+| Up to 3% | 1,356 | 9% |
+| 3% to 6% | 4,756 | 18% |
+| 6% to 10% | 7,278 | 25% |
+| 10% to 15% | 6,524 | 32% |
+| 15% to 20% | 4,601 | 39% |
+| 20% to 30% | 5,542 | 47% |
+| 30% to 45% | 3,332 | 59% |
+| Over 45% | 2,229 | 78% |
+
+**The precinct factor.** The groups are citywide, but in some precincts a visit leads to a ticket more often than in others. The factor corrects for that. Suppose that, going by the groups, 40 of every 100 found visits in a precinct should have had a ticket, but 48 did. Visits there lead to tickets 48 ÷ 40 = 1.2 times as often, so every group share in that precinct is multiplied by 1.2. A 40% becomes 48%.
+
+```math
+\text{precinct factor} = \frac{\text{found visits that had a ticket} + 50}{\text{number the groups predict} + 50}
+```
+
+**The 50** stops a precinct with very little data from swinging far. With 4 tickets against 2 predicted, the plain ratio would be 2.0. With 50 added to both, it is 54 ÷ 52 = 1.04. Most precincts have thousands of ticketed found visits (the middle one has about 2,900), so the 50 barely touches them. Values from 0 to 200 give the same results on weeks left out of the calculation. Across precincts the factor runs from 0.73 to 1.86, and 90% fall between 0.78 and 1.61.
+
+**Example: the 26th Precinct** had a ticket on 1,043 found visits, against 1,032 predicted. The factor is (1,043 + 50) ÷ (1,032 + 50) = 1.01.
+
+The group share times the precinct factor is called `q₀`, kept between 2% and 100%.
+
+**Equation 4.** The block side's share, `q`, blends its own numbers with `q₀`, giving `q₀` the weight of 10 found visits:
+
+```math
+q = \frac{F + 10\,q_0}{F + U + 10}
+```
+
+**Equation 5.** The visit rate is then the ticketed share of windows divided by `q`. Without the blend, this gives the same answer as equation 3.
+
+```math
+V = \frac{K / N}{q}
+```
+
+The 10 are not added to the number of visits. They only set how far `q` leans on similar block sides. With no found visits of its own, a block side uses `q₀` alone. With 10, it is half its own and half `q₀`. With 90, it is 90% its own.
+
+**How the 10 was chosen.** The data was split into alternating weeks. `q` was calculated for each block side from one half, with a weight of 3, 5, 10, 15, 20, 30 or 50, and scored on how well it predicted which visits found in the other half had a ticket; then the halves were swapped. A weight of 10 scored best, with 5 and 15 close behind. A smaller weight trusts a handful of visits too much, and a larger one erases real differences between block sides. This tests how well `q` is predicted, not whether the visit count is right, which no public record can show.
+
+### Worked example: St. Nicholas Terrace 21–39, Manhattan
+
+1. **Minimum:** of `N` = 202 windows, `K` = 42 had a ticket. That is **20.8% of all windows**, and it means there were at least 42 visits.
+2. **Its own visits:** the routes found `F` = 15 of the known visits and `U` = 24 no-ticket visits. So **38% of found visits** (15 of 39) ended in a ticket.
+3. **Similar block sides:** they are chosen by the 20.8% from step 1, not the 38% from step 2. That puts this block side in the 20% to 30% group, where 47.3% of found visits had a ticket. Its precinct factor is 1.01, so `q₀` = 47.8%.
+4. **Equation 4:** blend the block side's own 38% with the 47.8% from similar block sides: `q` = (15 + 4.8) ÷ (39 + 10) = 40.4%.
+5. **Equation 5:** `V` = 20.8% ÷ 40.4% = 51.5%, shown on the site as **52%**. Without the blend it would be 54%.
+
+### Block sides with 5 or fewer known visits
+
+These 20,250 block sides (36%) have too few tickets to test the routes on, and 9,993 of them have none. They are estimated from similar block sides nearby, and the site labels them "Limited data".
+
+1. **Similar** here means the routes find a visit about as often: (`F` + `U`) ÷ `N`. Equation 3 is applied to the added-up counts of all such block sides in each group.
+2. **Nearby:** that figure is adjusted up or down for how such block sides in the same precinct compare with the city: (found visits with a ticket that the city-wide figure predicts + 20) ÷ (actual number + 20). The adjustment ranges from 0.6 to 1.7 times, and it improved predictions for weeks held back.
+
+| Share of windows in which routes find a visit | Block sides | Visit rate before the precinct adjustment |
+|---|---|---|
+| Up to 2% | 11,420 | 8% |
+| 2% to 5% | 3,116 | 14% |
+| 5% to 10% | 2,643 | 23% |
+| 10% to 17% | 1,696 | 35% |
+| 17% to 30% | 1,057 | 50% |
+| Over 30% | 318 | 60% |
+
+### Limits and range
+
+`V` is never below the share of windows in which a ticket of any kind or a route puts an agent on the block side, and never above 100%. The range shown on the site is a 10th to 90th percentile range from the sampling error of the counts; for block sides with few tickets it spans the estimates of the groups on either side.
+
+### Results (July 2024 to November 2026)
+
+Across all 55,870 block sides the median visit rate is 30%, and half fall between 14% and 47%. The average is 32%. Heavily ticketed block sides get more visits, and more of those visits end in a ticket.
+
+| Share of windows with a ticket (`K ÷ N`) | Block sides | Share of visits ending in a ticket | Visit rate |
+|---|---|---|---|
+| Limited data: 5 or fewer known visits | 20,250 | Not estimated | Mostly 6% to 39% |
+| Up to 3% | 1,358 | 9% | 25% |
+| 3% to 10% | 12,029 | 22% | 29% |
+| 10% to 20% | 11,126 | 35% | 42% |
+| 20% to 45% | 8,877 | 52% | 55% |
+| Over 45% | 2,230 | 78% | 77% |
+
+Precinct medians run from 7% (100th, Queens) and 8% (101st) to 78% (6th, Greenwich Village) and 71% (19th, Upper East Side).
+
+**What the other tickets changed.** With street cleaning tickets alone, the routes find 16% of known visits; with all violations, 20%. The average visit rate moves only from 30% to 32%.
+
+**How steady it is** (`pipeline/validate.py`). Changing the gap limit to 5, 15 or 20 minutes keeps the citywide average between 32% and 35%. Splitting the data into alternating weeks, precinct figures differ by about 1 point and single block sides by about 5. That tests steadiness, not accuracy: no public record of no-ticket visits exists to check against.
+
+### Assumptions
+
+| Assumption | If it's wrong, the visit rate is |
+|---|---|
+| Agents take the shortest walk between two tickets | Too high: blocks they never passed are credited |
+| Walking along a block means checking it for violations | Too high, if some agents are just passing through |
+| Routes find no-ticket visits as often as they find known visits | Too low if no-ticket visits are harder to find, too high if they are easier |
+| Blocks with similar ticket rates in a precinct behave alike | Off in either direction for unusual blocks |
+| An unbroken run of ticket numbers is one Sanitation officer | Off in either direction |
+
+The routes use every agent's tickets, including agents who weren't assigned to street cleaning that day; leaving those out changes the citywide figure by about one point. A visit is also not a certain ticket: the visit rate equals your chance of a ticket only if a visiting agent tickets every car breaking the rule. On 344 block sides the formula reaches 100%, usually because routes go past often but rarely when there was a ticket; treat those as "high", not as certain.
+
+### What this replaced
+
+Until December 21, 2026 the site showed a median of 70%. That came from blocks an agent had just walked past: it found 16% had a ticket that day and read that as how often a visit ends in a ticket. But it chose blocks where that agent had just written nothing, so the agent's own tickets were left out by design. That made visits look unproductive, and so far more frequent than they are. Step 3 fixes this by ignoring a block's own tickets when it rebuilds the route, then counting how many of the visits it finds had one (31%, not 16%).
 
 ## Sweeper visits
 
