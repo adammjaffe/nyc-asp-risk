@@ -19,6 +19,7 @@
   .tile .l { color: var(--muted); font-size: .9rem; }
   .bars { display: grid; grid-template-columns: max-content 1fr max-content; gap: 6px 10px; align-items: center; font-size: .92rem; }
   .bar { height: 14px; background: #2f6fd0; border-radius: 0 4px 4px 0; min-width: 2px; }
+  .bar.typ { background: #9aa5b5; }
   .heat { display: grid; grid-template-columns: 38px repeat(24, minmax(0, 1fr)); gap: 2px; font-size: .72rem; }
   .heat .c { height: 24px; border-radius: 2px; }
   .heat .lab { color: var(--muted); display: flex; align-items: center; }
@@ -61,6 +62,17 @@
 
   <h2>Tickets by day of the week</h2>
   <div class="bars" id="dow"></div>
+
+  <h2 id="thanksgiving">The day after Thanksgiving doubles the tickets</h2>
+  <p class="lede">Street cleaning rules are suspended on Thanksgiving but back in force on Friday. That Friday brings about twice as many street cleaning tickets as a typical one, or roughly $600,000 in extra fines. Days next to the other major holidays show no consistent jump. Our best guess is that more people leave their cars parked for the long weekend: near Broadway and 111th Street in Manhattan, we found no sign that agents came by more often.</p>
+  <div class="bars">
+    <span>Nov 25, 2022</span><div class="bar" style="width:100%"></div><span class="num">18,858</span>
+    <span>Nov 24, 2023</span><div class="bar" style="width:93%"></div><span class="num">17,452</span>
+    <span>Nov 29, 2024</span><div class="bar" style="width:94%"></div><span class="num">17,758</span>
+    <span>Nov 28, 2025</span><div class="bar" style="width:95%"></div><span class="num">17,825</span>
+    <span>Typical Friday</span><div class="bar typ" style="width:46%"></div><span class="num">about 8,700</span>
+  </div>
+  <p class="lede" style="margin-top:8px">Tickets citywide. The typical Friday is the average of other Fridays within eight weeks, 2022 to 2025, leaving out days when the rules were suspended.</p>
 
   <h2>Tickets by borough</h2>
   <div class="bars" id="boro"></div>
