@@ -23,9 +23,27 @@ Adjudication outcomes (`nc67-uf89`) are **not** used: a ticket that was later di
 4. **Suspension days.** Days with fewer than 15% of the usual citywide code-21 ticket count for that weekday (its median over the whole period) are treated as suspended (holidays, snow). This recovers the official calendar well, including religious holidays.
 5. **How often an agent comes**, per block side: see the next section. That share is the ticket risk shown, assuming an agent who comes tickets every car breaking the rule. No public data measures how many cars agents let go; if they let some go, the real chance is lower.
 
+## Block sides without a usable sign
+
+Code: `pipeline/schedules.py`. Step 2 above places a sign by its coordinates. That leaves 3,378 more block sides whose rule can be worked out another way.
+
+**Signs without coordinates (871 block sides).** About 5% of cleaning signs have no coordinates, but still name the street, both cross streets and the side. Where those point to a block side, the sign is used as usual. On signs that do have coordinates, this gives the same days and start time as the site in 97% of cases.
+
+**Tickets (2,507 block sides), labeled "Based on tickets, check the sign".** Agents type the sign's days and hours on each street cleaning ticket. A block side gets a schedule when:
+
+1. it has 6 or more days with a street cleaning ticket;
+2. more than 80% of its tickets carry the same hours, for a window of 3 hours or less, and were written inside it (which also settles AM or PM);
+3. at least 80% of the tickets that list days show the same pattern, such as "two days, three apart", and placing it in the week covers at least 80% of the ticketed days.
+
+*Check against signs.* Run on 37,870 block sides that do have a sign, this gives exactly the sign's days and hours on 99.2%.
+
+*Could these be tickets for another rule, such as No Standing?* Unlikely. Only violation code 21, "No Parking (street clean)", is used; No Standing (14) and No Parking (20) have their own codes. DSNY's sweeper log also has the broom on the street segment at the inferred days and hours (10 or more passes) for 72% of these block sides, against 97% of those with signs. For half of the rest, the log has almost no passes on that segment at any time.
+
 ## How often an agent comes
 
 Code: `pipeline/routes.py`. The risk shown on the site is the share of a block side's cleaning windows in which a patrol agent visited.
+
+The figures in this section are for the first 55,843 block sides, before the additions above. Adding those changes the citywide figures by less than one point.
 
 ### The question
 
@@ -213,7 +231,7 @@ On the 34,901 block sides with signs and more than 10 ticketed days:
 - **What it found.** Before the fix, a quarter of tickets on streets whose two sides have different days matched only the sign across the street. Of tickets where only one side's sign fits, "in front of" tickets match their own side 98% of the time and "opposite" tickets match the other side 96% of the time.
 - **End times can't be read from tickets.** Few tickets are written late in a window, so a 60-, 90- and 120-minute window look alike; the full rule matches exactly on 53%.
 - **What is left.** On 466 block sides (1.3%) fewer than half the tickets fit the posted rule used here, and 39% of those have signs that disagree with each other (2% of all block sides do): the site keeps only the most common rule.
-- **Missing signs.** 2,421 block sides with no usable sign in DOT's data have a clear, consistent rule in their tickets, which also matches the hours the agent typed on the ticket. They are not on the site.
+- **Missing signs.** 2,421 block sides with no usable sign in DOT's data have a clear, consistent rule in their tickets, which also matches the hours the agent typed on the ticket. The site now includes such block sides: see [Block sides without a usable sign](#block-sides-without-a-usable-sign).
 
 ## Sweeper visits
 

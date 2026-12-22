@@ -4,7 +4,7 @@ Usage:  python pipeline/fetch.py [--data DIR] [--refresh]
 
 Pulls, via the Socrata SODA API (set SOCRATA_APP_TOKEN to avoid throttling):
   centerline.csv   street centerline segments with house ranges + geometry (inkn-q76z)
-  signs.csv        current "SANITATION BROOM SYMBOL" parking signs (nfid-uabd)
+  signs.csv        current "SANITATION BROOM SYMBOL" parking signs (nfid-uabd; some are typed BRROM)
   tickets_FY*.csv  violation code 21 (street cleaning) tickets, one file per fiscal year,
                    with the issuing agency and agent / unit ids used to rebuild patrols
   other_FY*.npz    NYPD and DSNY officers' tickets for every other violation, which show where an
@@ -45,7 +45,8 @@ YEARS_OF_HISTORY = 3
 
 TICKET_COLS = ("summons_number,issue_date,violation_time,violation_county,"
                "violation_precinct,street_code1,house_number,street_name,"
-               "issuing_agency,issuer_code,issuer_command,issuer_squad,front_opposite")
+               "issuing_agency,issuer_code,issuer_command,issuer_squad,front_opposite,"
+               "days_parking_in_effect,from_hours_in_effect,to_hours_in_effect")
 CENTERLINE_COLS = ("the_geom,physicalid,b5sc,full_street_name,boroughcode,"
                    "l_low_hn,l_high_hn,r_low_hn,r_high_hn,"
                    "l_blockfaceid,r_blockfaceid,lsubsect,rsubsect,trafdir")
@@ -225,7 +226,7 @@ def main():
         print("signs")
         save(soql_csv("nfid-uabd",
                       f"SELECT {SIGN_COLS} WHERE record_type='Current' "
-                      f"AND sign_description like '%BROOM%' ORDER BY order_number, sign_code", s), p)
+                      f"AND (sign_description like '%BROOM%' OR sign_description like '%BRROM%') ORDER BY order_number, sign_code", s), p)
 
     for fy in range(fy_now - YEARS_OF_HISTORY + 1, fy_now + 1):
         p, go = need(f"tickets_FY{fy}.csv", always=(fy >= fy_now), cols=TICKET_COLS)

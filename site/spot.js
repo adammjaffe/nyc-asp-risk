@@ -117,7 +117,7 @@ async function run() {
   }
   if (!cands.length) {
     $("#out").hidden = true;
-    $("#status").textContent = "No block sides with street cleaning signs within that walk. Try a longer walk, or check that the place is in NYC.";
+    $("#status").textContent = "No block sides with a street cleaning schedule within that walk. Try a longer walk, or check that the place is in NYC.";
     drawResult(null);
     return;
   }
@@ -155,7 +155,7 @@ function spotLine(c) {
   const skip = f.skipped && f.skipped.length
     ? `<br>No cleaning ${f.skipped.map((d) => `${fmtDay(d).replace(/^\w+, /, "")} (${esc(susp[d] || "suspended")})`).join(", ")}` : "";
   return { title: `${esc(titleCase(r.st))}, ${r.side} side${r.hn ? ` (${esc(r.hn[0])}–${esc(r.hn[1])})` : ""}`,
-    detail: `${until}${skip}<br>${Math.max(1, Math.round(c.walkMin))} min walk · ${DAY.filter((_, i) => r.days.includes(i)).join("/")} ${fmtTime(r.t[0])}–${fmtTime(r.t[1])}` };
+    detail: `${until}${skip}<br>${Math.max(1, Math.round(c.walkMin))} min walk · ${DAY.filter((_, i) => r.days.includes(i)).join("/")} ${fmtTime(r.t[0])}–${fmtTime(r.t[1])}${r.src === "tickets" ? "<br>Hours based on tickets, check the sign" : ""}` };
 }
 
 function renderList() {
