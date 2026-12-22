@@ -238,6 +238,7 @@ def ticket_fields(t):
     t["precinct"] = pd.to_numeric(t.violation_precinct, errors="coerce")
     t["hn"] = t.house_number.map(house_num)
     t["b5sc"] = t.boro.astype(str) + t.street_code1.fillna("0").str.zfill(5)
+    t["opposite"] = t.front_opposite == "O"       # the car was across the street from the house number
     return t
 
 
@@ -253,15 +254,22 @@ def match_tickets(t, seg):
     sides["lo"] = sides.lo.astype(np.int64)
     sides["hi"] = sides.hi.astype(np.int64)
     sides["par"] = sides.lo % 2
-    sides = sides[["b5sc", "par", "lo", "hi", "bf"]].sort_values("lo")
+    # block side across the street, for tickets written "opposite" a house number
+    both = seg.pivot_table(index="physicalid", columns="side", values="bf", aggfunc="first").dropna()
+    across = pd.concat([pd.DataFrame(dict(physicalid=both.index, side="L", across=both.R.values)),
+                        pd.DataFrame(dict(physicalid=both.index, side="R", across=both.L.values))])
+    sides = sides.merge(across, on=["physicalid", "side"], how="left")
+    sides = sides[["b5sc", "par", "lo", "hi", "bf", "across"]].sort_values("lo")
     tt = t.dropna(subset=["hn", "date"]).copy()
     tt["hn"] = tt.hn.astype(np.int64)
     tt["par"] = tt.hn % 2
     tt = tt.sort_values("hn")
     m = pd.merge_asof(tt, sides, left_on="hn", right_on="lo", by=["b5sc", "par"], direction="backward")
     m = m[m.bf.notna() & (m.hn <= m.hi)]
+    m["bf"] = m.bf.where(~m.opposite, m.across)
+    m = m[m.bf.notna()]
     print(f"  matched {len(m):,} of {len(t):,} tickets ({len(m) / len(t):.1%}) to a block face")
-    return m.drop(columns=["lo", "hi", "par"])
+    return m.drop(columns=["lo", "hi", "par", "across"])
 
 
 # ---------------------------------------------------------------- 4. suspension days
