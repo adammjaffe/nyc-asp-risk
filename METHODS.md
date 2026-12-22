@@ -51,6 +51,10 @@ An agent visited every time they wrote a ticket on the block side. That is the m
 3. **Fill in the gaps.** Between two ticketed blocks, the agent is assumed to have taken the shortest walk along the street grid. Every block on that walk whose own window was open counts as a visit.
 4. **Only fill plausible gaps:** at most 10 minutes, at most 2,000 feet, and no faster than a brisk walk (300 feet a minute). Longer gaps stay blank.
 
+![Map of one agent's 31 minutes in Carroll Gardens: nine ticketed blocks, joined by the shortest walk between them](docs/route-example.svg)
+
+*Real run, Carroll Gardens, Brooklyn, Sept 17, 2026. Rebuilt from Parking Violations Issued FY2027; street layout simplified.*
+
 When a route goes past a block side during its window and no ticket was written there, that is a no-ticket visit found. Not all can be found, because routes have gaps that can't be filled: before the first ticket, after the last, and between distant ones.
 
 ### Step 3: test the routes on visits we know happened
