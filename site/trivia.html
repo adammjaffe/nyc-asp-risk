@@ -30,6 +30,7 @@
   th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
   th { color: var(--muted); font-weight: 600; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  @media (max-width: 560px) { th, td { padding: 6px 4px; } table { font-size: .82rem; } .pct { display: block; color: var(--muted); } }
   .tip { position: fixed; pointer-events: none; background: #1d2433; color: #fff; padding: 4px 8px; border-radius: 6px; font-size: .8rem; display: none; z-index: 10; }
   .hist2 { display: flex; align-items: flex-end; gap: 2px; height: 160px; }
   .hist2 .hcol { flex: 1; height: 100%; display: flex; align-items: flex-end; border-radius: 2px; }
@@ -77,13 +78,9 @@
   <h2>Tickets by borough</h2>
   <div class="bars" id="boro"></div>
 
-  <h2>The most ticketed block sides</h2>
-  <p class="lede">Street cleaning tickets written during the posted window, matched to one side of one block.</p>
-  <table id="blocks"><thead><tr><th>#</th><th>Block side</th><th class="num">Tickets</th><th class="num">Days ticketed</th><th class="num">Fines</th></tr></thead><tbody></tbody></table>
-
   <h2>The most ticketed blocks</h2>
-  <p class="lede">Both sides of the street combined, between two cross streets.</p>
-  <table id="segments"><thead><tr><th>#</th><th>Block</th><th class="num">Tickets</th><th class="num">Per cleaning window</th><th class="num">Fines</th></tr></thead><tbody></tbody></table>
+  <p class="lede">Both sides of the street combined, between two cross streets, counting tickets written during the posted window. Days ticketed: of the days when either side had street cleaning, how many brought at least one ticket. A day counts once, even if both sides got tickets.</p>
+  <table id="segments"><thead><tr><th>#</th><th>Block</th><th class="num">Tickets</th><th class="num">Days ticketed</th><th class="num">Per cleaning window</th><th class="num">Fines</th></tr></thead><tbody></tbody></table>
 
   <h2>The most ticketed streets</h2>
   <table id="streets"><thead><tr><th>#</th><th>Street</th><th class="num">Tickets</th></tr></thead><tbody></tbody></table>

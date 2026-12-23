@@ -392,7 +392,7 @@ def add_risk(b, sched, seg, matched, data, start, end, susp, **kw):
 def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None, pids=None, timing=None):
     sweeps, win = sweeps
     pids = pids or {}
-    broom_by_bf, side_by_bf = {}, {}
+    broom_by_bf = {}
     os.makedirs(os.path.join(outdir, "tiles"), exist_ok=True)
     for f in glob.glob(os.path.join(outdir, "tiles", "*.json")):
         os.remove(f)
@@ -436,7 +436,6 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
         if r.bf in (timing or {}):
             rec["swt"] = timing[r.bf]
         broom_by_bf[r.bf] = sw
-        side_by_bf[r.bf] = rec["side"]
         key = f"{math.floor(mid.x / TILE)}_{math.floor(mid.y / TILE)}"
         tiles.setdefault(key, []).append(rec)
     for key, recs in tiles.items():
@@ -450,7 +449,7 @@ def write_site(b, sched, sweeps, outdir, start, end, susp, stats_, upcoming=None
     with open(os.path.join(outdir, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=1, ensure_ascii=False)
     print(f"  wrote {len(tiles):,} tiles to {outdir}")
-    return broom_by_bf, side_by_bf, win
+    return broom_by_bf, win
 
 
 def load_sweeps(data):
@@ -621,11 +620,10 @@ def main():
     fines = fine_summary(args.data)
     stats_["fines"] = fines
     timing = sweep_timing(args.data, b, sched, bf_pids)
-    broom_by_bf, side_by_bf, win = write_site(timing=timing, b=b, sched=sched, sweeps=load_sweeps(args.data), outdir=args.out,
-                                              start=start, end=end, susp=susp, stats_=stats_, pids=bf_pids,
-                                              upcoming=_upcoming(official))
-    b["side_label"] = b.bf.map(side_by_bf)
-    tv = trivia(t, mt, b, start, end, fines, win, broom_by_bf)
+    broom_by_bf, win = write_site(timing=timing, b=b, sched=sched, sweeps=load_sweeps(args.data), outdir=args.out,
+                                  start=start, end=end, susp=susp, stats_=stats_, pids=bf_pids,
+                                  upcoming=_upcoming(official))
+    tv = trivia(t, mt, b, sched, start, end, susp, fines, win, broom_by_bf)
     with open(os.path.join(args.out, "trivia.json"), "w", encoding="utf-8") as f:
         json.dump(tv, f, ensure_ascii=False)
     print("  wrote trivia.json")
@@ -647,7 +645,17 @@ def fine_summary(data):
                 year=int(full.year.iloc[0]))
 
 
-def trivia(t, mt, b, start, end, fines, win, sweeps_by_bf):
+def segment_days(mt, b, sched, start, end, susp):
+    """Per block (both sides together): dates with at least one ticket on either side, and dates with
+    cleaning scheduled on either side. A date counts once even if both sides had tickets or cleaning."""
+    tix = mt[["bf", "date"]].merge(b[["bf", "physicalid"]], on="bf")
+    ticketed = tix.groupby("physicalid").date.nunique()
+    n_dow = Counter(d.dayofweek for d in pd.date_range(start, end) if d not in susp)
+    scheduled = b.groupby("physicalid").bf.agg(lambda x: sum(n_dow[d] for d in {d for bf in x for d in sched[bf]["days"]}))
+    return ticketed, scheduled
+
+
+def trivia(t, mt, b, sched, start, end, susp, fines, win, sweeps_by_bf):
     """Fun facts for the trivia page."""
     tt = t[t.date.between(start, end)].dropna(subset=["minute"]).copy()
     tt["dow"] = tt.date.dt.dayofweek
@@ -659,16 +667,15 @@ def trivia(t, mt, b, start, end, fines, win, sweeps_by_bf):
     boro_names = ["", "Manhattan", "Bronx", "Brooklyn", "Queens", "Staten Island"]
     by_boro = tt.groupby("boro").size()
 
-    top = b.sort_values("tot", ascending=False).head(15)
-    top_blocks = [dict(st=r.street, side=r.side_label, hn=f"{r.lo_txt}–{r.hi_txt}" if r.lo_txt else "",
-                       boro=boro_names[int(r.boro)], tickets=int(r.tot), days=int(r.k), of=int(r.n),
-                       fines=int(r.tot) * fines["fine"]) for r in top.itertuples()]
     seg = b.groupby("physicalid").agg(street=("street", "first"), boro=("boro", "first"), lo=("lo", "min"), hi=("hi", "max"),
-                                       tickets=("tot", "sum"), days=("k", "sum"), of=("n", "sum"), sides=("bf", "size"))
+                                       tickets=("tot", "sum"), windows=("n", "sum"), sides=("bf", "size"))
+    ticketed, scheduled = segment_days(mt, b, sched, start, end, susp)
+    seg = seg.join(ticketed.rename("days")).join(scheduled.rename("of"))
     seg = seg.sort_values("tickets", ascending=False).head(15)
     top_segments = [dict(st=r.street, boro=boro_names[int(r.boro)], sides=int(r.sides),
                          hn=f"{hn_txt(r.lo, r.boro)}–{hn_txt(r.hi, r.boro)}" if not pd.isna(r.lo) else "",
-                         tickets=int(r.tickets), per_day=round(float(r.tickets) / max(int(r.of), 1), 2),
+                         tickets=int(r.tickets), days=int(r.days), of=int(r.of),
+                         per_day=round(float(r.tickets) / max(int(r.windows), 1), 2),
                          fines=int(r.tickets) * fines["fine"]) for r in seg.itertuples()]
     st = mt[["bf"]].merge(b[["bf", "street", "boro"]], on="bf").groupby(["street", "boro"]).size().sort_values(ascending=False).head(10)
     top_streets = [dict(st=s_, boro=boro_names[int(bo)], tickets=int(n)) for (s_, bo), n in st.items()]
@@ -684,7 +691,7 @@ def trivia(t, mt, b, start, end, fines, win, sweeps_by_bf):
         busiest_day=dict(date=str(busiest.date()), tickets=int(by_day.max())),
         median_day=int(by_day[by_day.index.dayofweek < 5].median()),
         by_boro={boro_names[int(k)]: int(v) for k, v in by_boro.items() if 1 <= k <= 5},
-        top_blocks=top_blocks, top_streets=top_streets, top_segments=top_segments,
+        top_streets=top_streets, top_segments=top_segments,
         offset_bins=OFF_BINS, offset_hist=[int(v) for v in np.histogram(off.clip(OFF_BINS[0], OFF_BINS[-1] - 1), OFF_BINS)[0]],
         top_precincts=[dict(precinct=int(k), tickets=int(v)) for k, v in prec.items()],
         minutes_after_start=dict(median=int(off.median()), within15=round(float((off <= 15).mean()), 3),

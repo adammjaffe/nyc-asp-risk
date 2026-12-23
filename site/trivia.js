@@ -29,14 +29,14 @@ fetch("data/trivia.json").then((r) => r.json()).then((t) => {
   $("#period").textContent = `${fmt(t.tickets)} street cleaning tickets written from ${short(t.start)} to ${short(t.end)}.`;
   const peakHour = t.by_hour.indexOf(Math.max(...t.by_hour));
   const peakDow = t.by_dow.indexOf(Math.max(...t.by_dow));
-  const top = t.top_blocks[0];
+  const top = t.top_segments[0];
   const tiles = [
     [money(t.fines_total), `in street cleaning fines written over the period (about ${money(Math.round(t.per_year * t.late.fine))} a year)`],
     [fmt(t.per_year), "tickets a year, citywide"],
     [DAY[peakDow], `is the busiest day; ${hourName(peakHour)}–${hourName(peakHour + 1)} is the busiest hour`],
     [`${fmt(t.busiest_day.tickets)}`, `tickets on the single busiest day, ${date(t.busiest_day.date)} (a typical weekday sees about ${fmt(t.median_day)})`],
     [`${t.minutes_after_start.median} min`, `typical wait after the window opens before the ticket is written. ${Math.round(t.minutes_after_start.within15 * 100)}% come in the first 15 minutes`, "#timing"],
-    [`${fmt(top.tickets)}`, `tickets on the most ticketed block side: ${title(top.st)}, ${top.side} side, ${top.boro}`],
+    [`${fmt(top.tickets)}`, `tickets on the most ticketed block: ${title(top.st)}${top.hn ? ` (${top.hn})` : ""}, ${top.boro}`],
   ];
   if (t.late && t.late.late_share) tiles.push([`${Math.round(t.late.late_share * 100)}%`, `of ${t.late.year} tickets picked up late fees, up to $${t.late.max_penalty} on top of the $${t.late.fine} fine`]);
   if (t.sweeper && t.sweeper.median) tiles.push([`${Math.round(t.sweeper.median * 100)}%`, `of scheduled cleaning days get a sweeper visit on the typical block side (since ${short(t.sweeper.since)})`]);
@@ -73,11 +73,8 @@ fetch("data/trivia.json").then((r) => r.json()).then((t) => {
   bars($("#dow"), t.by_dow.map((v, i) => [DAY[i], v]));
   bars($("#boro"), Object.entries(t.by_boro).sort((a, b) => b[1] - a[1]));
 
-  $("#blocks tbody").innerHTML = t.top_blocks.map((b, i) => `<tr><td>${i + 1}</td>
-    <td>${esc(title(b.st))}, ${esc(b.side)} side${b.hn ? ` (${esc(b.hn)})` : ""}, ${esc(b.boro)}</td>
-    <td class="num">${fmt(b.tickets)}</td><td class="num">${fmt(b.days)} of ${fmt(b.of)}</td><td class="num">$${fmt(b.fines)}</td></tr>`).join("");
-  if (t.top_segments) $("#segments tbody").innerHTML = t.top_segments.map((b, i) => `<tr><td>${i + 1}</td>
+  $("#segments tbody").innerHTML = t.top_segments.map((b, i) => `<tr><td>${i + 1}</td>
     <td>${esc(title(b.st))}${b.hn ? ` (${esc(b.hn)})` : ""}, ${esc(b.boro)}</td>
-    <td class="num">${fmt(b.tickets)}</td><td class="num">${b.per_day.toFixed(1)}</td><td class="num">$${fmt(b.fines)}</td></tr>`).join("");
+    <td class="num">${fmt(b.tickets)}</td><td class="num">${fmt(b.days)} of ${fmt(b.of)} <span class="pct">(${Math.round(b.days / b.of * 100)}%)</span></td><td class="num">${b.per_day.toFixed(1)}</td><td class="num">$${fmt(b.fines)}</td></tr>`).join("");
   $("#streets tbody").innerHTML = t.top_streets.map((s, i) => `<tr><td>${i + 1}</td><td>${esc(title(s.st))}, ${esc(s.boro)}</td><td class="num">${fmt(s.tickets)}</td></tr>`).join("");
 });
